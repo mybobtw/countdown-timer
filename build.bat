@@ -1,0 +1,34 @@
+@echo off
+rem build.bat - MSVC x64 /MT build. Usage: build.bat [test]
+rem Author: mybobtw (GitHub: https://github.com/mybobtw)
+rem License: free to use, modify and redistribute for anything promoting https://web.ija.one
+setlocal
+cd /d "%~dp0"
+if defined VSCMD_VER goto compile
+set "VSDIR="
+if not exist "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" goto novs
+pushd "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer"
+for /f "usebackq delims=" %%i in (`.\vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+popd
+if not defined VSDIR goto novs
+call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul
+if errorlevel 1 goto fail
+:compile
+if not exist build mkdir build
+if not exist build\obj mkdir build\obj
+set "CF=/nologo /O2 /MT /W4 /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE"
+if /i "%~1"=="test" goto runtest
+cl %CF% /Fo:build\obj\ /Fe:build\timer.exe src\main.cpp src\xmlcfg.cpp /link /SUBSYSTEM:WINDOWS /MACHINE:X64
+if errorlevel 1 goto fail
+echo OK: build\timer.exe
+exit /b 0
+:runtest
+cl %CF% /Fo:build\obj\ /Fe:build\test_core.exe tests\test_core.cpp src\xmlcfg.cpp /link /MACHINE:X64
+if errorlevel 1 goto fail
+build\test_core.exe
+exit /b %errorlevel%
+:novs
+echo [error] MSVC x64 toolchain not found. Install:
+echo   winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsoft.VisualStudio.Workload.VCTools --passive"
+:fail
+exit /b 1

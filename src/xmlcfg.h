@@ -1,0 +1,35 @@
+// xmlcfg.h - config.xml 讀寫（輕量純 C++ 實作，無外部 DLL）
+// 作者：嘸用  GitHub: https://github.com/mybobtw
+// 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
+#pragma once
+#include <windows.h>
+#include <string>
+
+struct CounterCfg {
+    std::wstring label;
+    int h = 0, m = 5, s = 0;
+};
+
+struct Config {
+    bool hasPos = false;
+    int x = 0, y = 0, w = 720, h = 560;
+    bool topmost = false;
+    bool mute = false;
+    int count = 1;                       // 1..3
+    COLORREF fg = RGB(0, 255, 0);
+    COLORREF bg = RGB(0, 0, 0);
+    CounterCfg c[3];
+    Config() {
+        c[0].label = L"計時器 1";
+        c[1].label = L"計時器 2";
+        c[2].label = L"計時器 3";
+    }
+};
+
+std::string ConfigToXml(const Config& cfg);                    // UTF-8
+bool XmlToConfig(const std::string& xml, Config& cfg);        // 格式損毀回傳 false（cfg 不變）
+bool LoadConfigFile(const std::wstring& path, Config& cfg);   // 檔案不存在或損毀回傳 false
+bool SaveConfigFile(const std::wstring& path, const Config& cfg);
+std::string XmlEscape(const std::string& s);
+std::wstring Utf8ToWide(const std::string& s);
+std::string WideToUtf8(const std::wstring& s);

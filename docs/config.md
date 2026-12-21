@@ -1,0 +1,29 @@
+# config.xml 欄位
+
+位置：執行檔同目錄，UTF-8。
+
+```xml
+<config version="1">
+  <window x="100" y="100" width="720" height="560" topmost="0"/>
+  <display foreground="#00FF00" background="#000000"/>
+  <sound mute="0"/>
+  <counters count="1">
+    <counter index="1" hours="0" minutes="5" seconds="0">計時器 1</counter>
+    ...
+  </counters>
+</config>
+```
+
+| 元素／屬性 | 說明 | 範圍 |
+|---|---|---|
+| `window@x,y` | 視窗位置；省略則由系統決定 | 螢幕外自動忽略 |
+| `window@width,height` | 視窗尺寸（像素） | 200–20000 |
+| `window@topmost` | 置頂 | 0/1 |
+| `display@foreground/background` | 數字色／底色（`#RRGGBB`） | |
+| `sound@mute` | 靜音 | 0/1 |
+| `counters@count` | 顯示組數 | 1–3 |
+| `counter@index` | 組別 | 1–3 |
+| `counter@hours/minutes/seconds` | 預設倒數時間 | 0–99 / 0–59 / 0–59 |
+| `counter` 文字 | 標籤，已 XML 跳脫（`& < > " '`） | 最長 12 字 |
+
+格式損毀（非良構 XML、根元素非 `config`）時回退預設值並重建檔案；數值超出範圍則夾限。

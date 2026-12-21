@@ -1,0 +1,391 @@
+// main.cpp - 多組倒數計時器（Win32 / GDI，MSVC x64，/MT）
+// 作者：嘸用  GitHub: https://github.com/mybobtw
+// 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
+#include <windows.h>
+#include <commdlg.h>
+#include <cstdio>
+#include <cwchar>
+#include <string>
+#include "timer_core.h"
+#include "contrast.h"
+#include "xmlcfg.h"
+
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "gdi32.lib")
+#pragma comment(lib, "comdlg32.lib")
+
+enum {
+    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_TOP,
+    ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
+    TIMER_ID = 1
+};
+enum { K_LABEL, K_H, K_M, K_S, K_START, K_PAUSE, K_RESET, K_N };
+static const int kUiPx = 14;  // 介面字型 14px
+
+struct App {
+    Config cfg;
+    CounterState st[3];
+    tick_t shown[3] = {~0ULL, ~0ULL, ~0ULL};
+    HWND hwnd = nullptr;
+    HWND ctl[3][K_N] = {};
+    HWND gb[6] = {};
+    HFONT ui = nullptr;
+    int dpi = 96;
+    bool ready = false, busy = false;
+    std::wstring cfgPath;
+    const wchar_t* mono = L"Consolas";
+} A;
+
+static int S(int v) { return MulDiv(v, A.dpi, 96); }
+static const wchar_t* kBtnText[6] = {L"新增", L"移除", L"數字色", L"背景色", L"", L""};
+
+// ---------- 環境檢查：確認等寬字型存在，缺少則提示並退回 ----------
+static int CALLBACK FontProbe(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM p) { *(bool*)p = true; return 0; }
+static void CheckEnv() {
+    HDC dc = GetDC(nullptr);
+    LOGFONTW lf = {};
+    lf.lfCharSet = DEFAULT_CHARSET;
+    wcscpy_s(lf.lfFaceName, L"Consolas");
+    bool found = false;
+    EnumFontFamiliesExW(dc, &lf, FontProbe, (LPARAM)&found, 0);
+    ReleaseDC(nullptr, dc);
+    if (!found) {
+        A.mono = L"Courier New";
+        MessageBoxW(nullptr,
+            L"找不到 Consolas 字型，已改用 Courier New。\n\n"
+            L"Consolas 屬於 Windows 內建字型，可執行以下指令修復系統檔案：\n    sfc /scannow",
+            L"環境檢查", MB_OK | MB_ICONWARNING);
+    }
+}
+
+// ---------- 版面 ----------
+struct PanelRects { RECT digits, edit[4], chip[3], btn[3]; int rowY; };
+
+static void ClientSize(int& w, int& h) {
+    RECT rc; GetClientRect(A.hwnd, &rc); w = rc.right; h = rc.bottom;
+}
+static int ToolbarH() { return S(44); }
+static int PanelH(int h) { return (h - ToolbarH()) / A.cfg.count; }
+
+static PanelRects Layout(int i) {
+    int W, H; ClientSize(W, H);
+    PanelRects r = {};
+    int ph = PanelH(H), top = ToolbarH() + i * ph;
+    int rowH = S(30), gap = S(4), m = S(8), eW = S(44), cW = S(22), bW = S(60);
+    int y = top + ph - rowH - S(6);
+    r.rowY = y;
+    r.digits = {m, top + S(4), W - m, y - S(4)};
+    int fixed = 3 * (eW + cW + gap) + 3 * (bW + gap) + 2 * m;
+    int lblW = W - fixed; if (lblW < S(60)) lblW = S(60);
+    int x = m;
+    r.edit[0] = {x, y, x + lblW, y + rowH}; x += lblW + gap;
+    for (int k = 0; k < 3; k++) {
+        r.edit[k + 1] = {x, y, x + eW, y + rowH}; x += eW;
+        r.chip[k] = {x, y, x + cW, y + rowH}; x += cW + gap;
+    }
+    for (int k = 0; k < 3; k++) { r.btn[k] = {x, y, x + bW, y + rowH}; x += bW + gap; }
+    return r;
+}
+
+static void Place(HWND h, const RECT& r) {
+    SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static void DoLayout() {
+    if (!A.ready) return;
+    int W, H; ClientSize(W, H);
+    int n = 6, m = S(8), bw = (W - m * (n + 1)) / n;
+    for (int k = 0; k < n; k++) {
+        RECT r = {m + k * (bw + m), S(7), m + k * (bw + m) + bw, S(7) + S(30)};
+        Place(A.gb[k], r);
+    }
+    for (int i = 0; i < 3; i++) {
+        bool vis = i < A.cfg.count;
+        PanelRects p = Layout(i);
+        for (int k = 0; k < K_N; k++) {
+            ShowWindow(A.ctl[i][k], vis ? SW_SHOWNA : SW_HIDE);
+            if (!vis) continue;
+            Place(A.ctl[i][k], k <= K_S ? p.edit[k] : p.btn[k - K_START]);
+        }
+    }
+    InvalidateRect(A.hwnd, nullptr, FALSE);
+}
+
+static void MakeFont() {
+    if (A.ui) DeleteObject(A.ui);
+    A.ui = CreateFontW(-MulDiv(kUiPx, A.dpi, 96), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    for (int k = 0; k < 6; k++) if (A.gb[k]) SendMessageW(A.gb[k], WM_SETFONT, (WPARAM)A.ui, TRUE);
+    for (int i = 0; i < 3; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)A.ui, TRUE);
+}
+
+// ---------- 狀態 ----------
+static int ReadEdit(int i, int k, int mx) {
+    wchar_t b[8] = {}; GetWindowTextW(A.ctl[i][k], b, 8);
+    int v = _wtoi(b);
+    return v < 0 ? 0 : (v > mx ? mx : v);
+}
+static void ReadTime(int i) {
+    CtrSetTime(A.st[i], HmsToMs(ReadEdit(i, K_H, 99), ReadEdit(i, K_M, 59), ReadEdit(i, K_S, 59)));
+}
+static void SetNum(int i, int k, int v) {
+    wchar_t b[8]; swprintf_s(b, L"%d", v); SetWindowTextW(A.ctl[i][k], b);
+}
+static void UpdateToggleText() {
+    SetWindowTextW(A.gb[4], A.cfg.mute ? L"靜音:開" : L"靜音:關");
+    SetWindowTextW(A.gb[5], A.cfg.topmost ? L"置頂:開" : L"置頂:關");
+}
+static void ApplyTopmost() {
+    SetWindowPos(A.hwnd, A.cfg.topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// 套用顏色前依 WCAG 檢查 >= 4.5:1；不足時提示，可一鍵切換另一色或取消
+static void TryColors(COLORREF nf, COLORREF nb, bool changedFg) {
+    double r = WcagContrast(nf, nb);
+    if (r < 4.5) {
+        wchar_t msg[256];
+        swprintf_s(msg, L"對比度 %.2f:1，低於 WCAG 要求的 4.5:1。\n\n是：自動切換%s為黑/白並套用\n否：取消套用", r,
+                   changedFg ? L"背景色" : L"數字色");
+        if (MessageBoxW(A.hwnd, msg, L"對比度過低", MB_YESNO | MB_ICONWARNING) != IDYES) return;
+        if (changedFg) nb = BestBlackOrWhite(nf); else nf = BestBlackOrWhite(nb);
+    }
+    A.cfg.fg = nf; A.cfg.bg = nb;
+    InvalidateRect(A.hwnd, nullptr, FALSE);
+}
+static bool PickColor(COLORREF& c) {
+    static COLORREF custom[16];
+    CHOOSECOLORW cc = {sizeof cc};
+    cc.hwndOwner = A.hwnd; cc.rgbResult = c; cc.lpCustColors = custom; cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+    if (!ChooseColorW(&cc)) return false;
+    c = cc.rgbResult;
+    return true;
+}
+
+static void SaveAll() {
+    Config& g = A.cfg;
+    WINDOWPLACEMENT wp = {sizeof wp};
+    if (GetWindowPlacement(A.hwnd, &wp)) {
+        g.hasPos = true; g.x = wp.rcNormalPosition.left; g.y = wp.rcNormalPosition.top;
+        g.w = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
+        g.h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+    }
+    for (int i = 0; i < 3; i++) {
+        wchar_t b[64] = {}; GetWindowTextW(A.ctl[i][K_LABEL], b, 64);
+        g.c[i].label = b;
+        g.c[i].h = ReadEdit(i, K_H, 99); g.c[i].m = ReadEdit(i, K_M, 59); g.c[i].s = ReadEdit(i, K_S, 59);
+    }
+    SaveConfigFile(A.cfgPath, g);
+}
+
+// ---------- 繪製（雙重緩衝）----------
+static void Paint() {
+    PAINTSTRUCT ps; HDC dc = BeginPaint(A.hwnd, &ps);
+    int W, H; ClientSize(W, H);
+    HDC m = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, W, H);
+    HGDIOBJ oldBmp = SelectObject(m, bmp);
+
+    HBRUSH bgB = CreateSolidBrush(A.cfg.bg), tbB = CreateSolidBrush(RGB(40, 44, 56));
+    RECT all = {0, 0, W, H}, tb = {0, 0, W, ToolbarH()};
+    FillRect(m, &all, bgB);
+    FillRect(m, &tb, tbB);
+    SetBkMode(m, TRANSPARENT);
+
+    tick_t now = GetTickCount64();
+    HBRUSH chipB = CreateSolidBrush(RGB(0, 110, 150)), sepB = CreateSolidBrush(RGB(110, 110, 110));
+    for (int i = 0; i < A.cfg.count; i++) {
+        PanelRects p = Layout(i);
+        tick_t t = CtrDisplaySec(A.st[i], now);
+        wchar_t txt[16];
+        swprintf_s(txt, L"%02d:%02d:%02d", (int)(t / 3600 > 99 ? 99 : t / 3600), (int)(t / 60 % 60), (int)(t % 60));
+        int aw = p.digits.right - p.digits.left, ah = p.digits.bottom - p.digits.top;
+        if (aw > 0 && ah > 0) {
+            // 以 100px 量測字寬，依可用寬高等比例縮放
+            HFONT f0 = CreateFontW(-100, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, A.mono);
+            HGDIOBJ o0 = SelectObject(m, f0);
+            SIZE sz; GetTextExtentPoint32W(m, txt, 8, &sz);
+            SelectObject(m, o0); DeleteObject(f0);
+            int fh = (int)(sz.cx > 0 ? (double)aw * 100.0 / sz.cx : ah);
+            if (fh > ah) fh = ah;
+            fh = fh * 92 / 100;
+            if (fh < 8) fh = 8;
+            HFONT f = CreateFontW(-fh, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, A.mono);
+            HGDIOBJ o = SelectObject(m, f);
+            SetTextColor(m, A.cfg.fg);
+            DrawTextW(m, txt, -1, &p.digits, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(m, o); DeleteObject(f);
+        }
+        // 「時 分 秒」標籤：固定藍綠底白字，與按鈕/數字區分
+        HGDIOBJ ou = SelectObject(m, A.ui);
+        SetTextColor(m, RGB(255, 255, 255));
+        static const wchar_t* u[3] = {L"時", L"分", L"秒"};
+        for (int k = 0; k < 3; k++) {
+            FillRect(m, &p.chip[k], chipB);
+            DrawTextW(m, u[k], -1, &p.chip[k], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        SelectObject(m, ou);
+        if (i > 0) { RECT s = {0, ToolbarH() + i * PanelH(H), W, ToolbarH() + i * PanelH(H) + 1}; FillRect(m, &s, sepB); }
+        A.shown[i] = t;
+    }
+    BitBlt(dc, 0, 0, W, H, m, 0, 0, SRCCOPY);
+    DeleteObject(bgB); DeleteObject(tbB); DeleteObject(chipB); DeleteObject(sepB);
+    SelectObject(m, oldBmp); DeleteObject(bmp); DeleteDC(m);
+    EndPaint(A.hwnd, &ps);
+}
+
+static COLORREF BtnColor(int id) {
+    if (id == ID_ADD || id == ID_DEL) return RGB(30, 90, 180);
+    if (id == ID_FG || id == ID_BG) return RGB(110, 60, 160);
+    if (id == ID_MUTE || id == ID_TOP) return RGB(150, 90, 20);
+    int k = (id - ID_CTR_BASE) % 10;
+    if (k == K_START) return RGB(30, 130, 60);
+    if (k == K_PAUSE) return RGB(170, 115, 0);
+    return RGB(170, 40, 40);
+}
+static void DrawBtn(const DRAWITEMSTRUCT* d) {
+    COLORREF c = BtnColor((int)d->CtlID);
+    if (d->itemState & ODS_SELECTED) c = RGB(GetRValue(c) / 2, GetGValue(c) / 2, GetBValue(c) / 2);
+    HBRUSH b = CreateSolidBrush(c);
+    FillRect(d->hDC, &d->rcItem, b); DeleteObject(b);
+    wchar_t t[32]; GetWindowTextW(d->hwndItem, t, 32);
+    SetBkMode(d->hDC, TRANSPARENT); SetTextColor(d->hDC, RGB(255, 255, 255));
+    HGDIOBJ o = SelectObject(d->hDC, A.ui);
+    RECT r = d->rcItem;
+    DrawTextW(d->hDC, t, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(d->hDC, o);
+    if (d->itemState & ODS_FOCUS) { InflateRect(&r, -3, -3); DrawFocusRect(d->hDC, &r); }
+}
+
+// ---------- 視窗程序 ----------
+static void Create(HWND h) {
+    A.hwnd = h;
+    A.dpi = GetDpiForWindow(h);
+    for (int k = 0; k < 6; k++)
+        A.gb[k] = CreateWindowW(L"BUTTON", kBtnText[k], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)(ID_ADD + k), nullptr, nullptr);
+    for (int i = 0; i < 3; i++) {
+        int base = ID_CTR_BASE + i * 10;
+        for (int k = 0; k < K_N; k++) {
+            HMENU id = (HMENU)(INT_PTR)(base + k);
+            if (k <= K_S) {
+                DWORD st = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | (k == K_LABEL ? 0 : (ES_NUMBER | ES_CENTER));
+                A.ctl[i][k] = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", st, 0, 0, 10, 10, h, id, nullptr, nullptr);
+                SendMessageW(A.ctl[i][k], EM_SETLIMITTEXT, k == K_LABEL ? 12 : 2, 0);
+            } else {
+                static const wchar_t* t[3] = {L"開始", L"暫停", L"重設"};
+                A.ctl[i][k] = CreateWindowW(L"BUTTON", t[k - K_START], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, id, nullptr, nullptr);
+            }
+        }
+        SetWindowTextW(A.ctl[i][K_LABEL], A.cfg.c[i].label.c_str());
+        SetNum(i, K_H, A.cfg.c[i].h); SetNum(i, K_M, A.cfg.c[i].m); SetNum(i, K_S, A.cfg.c[i].s);
+    }
+    MakeFont();
+    UpdateToggleText();
+    for (int i = 0; i < 3; i++) { ReadTime(i); CtrReset(A.st[i]); }
+    A.ready = true;
+    DoLayout();
+    ApplyTopmost();
+    SetTimer(h, TIMER_ID, 100, nullptr);
+}
+
+static void OnCommand(int id, int code) {
+    if (id >= ID_CTR_BASE && id < ID_CTR_BASE + 30) {
+        int i = (id - ID_CTR_BASE) / 10, k = (id - ID_CTR_BASE) % 10;
+        if (code == EN_CHANGE && A.ready && !A.busy && k >= K_H && k <= K_S) {
+            A.busy = true;
+            int mx = k == K_H ? 99 : 59;
+            wchar_t b[8] = {}; GetWindowTextW(A.ctl[i][k], b, 8);
+            if (_wtoi(b) > mx) SetNum(i, k, mx);
+            A.busy = false;
+            ReadTime(i);
+            InvalidateRect(A.hwnd, nullptr, FALSE);
+        } else if (code == BN_CLICKED && k >= K_START) {
+            tick_t now = GetTickCount64();
+            if (k == K_START) CtrStart(A.st[i], now);
+            else if (k == K_PAUSE) CtrPause(A.st[i], now);
+            else { ReadTime(i); CtrReset(A.st[i]); }
+            InvalidateRect(A.hwnd, nullptr, FALSE);
+        }
+        return;
+    }
+    if (code != BN_CLICKED) return;
+    switch (id) {
+    case ID_ADD: if (A.cfg.count < 3) { A.cfg.count++; DoLayout(); } break;
+    case ID_DEL:
+        if (A.cfg.count > 1) { A.cfg.count--; CtrReset(A.st[A.cfg.count]); DoLayout(); }
+        break;
+    case ID_FG: { COLORREF c = A.cfg.fg; if (PickColor(c)) TryColors(c, A.cfg.bg, true); break; }
+    case ID_BG: { COLORREF c = A.cfg.bg; if (PickColor(c)) TryColors(A.cfg.fg, c, false); break; }
+    case ID_MUTE: A.cfg.mute = !A.cfg.mute; UpdateToggleText(); break;
+    case ID_TOP: A.cfg.topmost = !A.cfg.topmost; UpdateToggleText(); ApplyTopmost(); break;
+    }
+}
+
+static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    switch (msg) {
+    case WM_CREATE: Create(h); return 0;
+    case WM_COMMAND: OnCommand(LOWORD(w), HIWORD(w)); return 0;
+    case WM_DRAWITEM: DrawBtn((const DRAWITEMSTRUCT*)l); return TRUE;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: Paint(); return 0;
+    case WM_SIZE: DoLayout(); return 0;
+    case WM_TIMER: {
+        tick_t now = GetTickCount64();
+        for (int i = 0; i < 3; i++) {
+            if (CtrTick(A.st[i], now) && !A.cfg.mute) MessageBeep(MB_ICONEXCLAMATION);  // 每次歸零只響一次
+            if (CtrDisplaySec(A.st[i], now) != A.shown[i]) InvalidateRect(h, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_GETMINMAXINFO: {
+        RECT r = {0, 0, S(620), ToolbarH() + 3 * S(130)};
+        AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, A.dpi);
+        MINMAXINFO* mi = (MINMAXINFO*)l;
+        mi->ptMinTrackSize.x = r.right - r.left;
+        mi->ptMinTrackSize.y = r.bottom - r.top;
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        A.dpi = HIWORD(w);
+        const RECT* r = (const RECT*)l;
+        SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        MakeFont(); DoLayout();
+        return 0;
+    }
+    case WM_CLOSE: SaveAll(); DestroyWindow(h); return 0;
+    case WM_DESTROY: KillTimer(h, TIMER_ID); PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(h, msg, w, l);
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    CheckEnv();
+
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring dir = exe;
+    dir.erase(dir.find_last_of(L'\\') + 1);
+    A.cfgPath = dir + L"config.xml";
+    if (!LoadConfigFile(A.cfgPath, A.cfg)) {  // 不存在或損毀：回退預設值並重建
+        A.cfg = Config();
+        SaveConfigFile(A.cfgPath, A.cfg);
+    }
+
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = WndProc; wc.hInstance = inst; wc.lpszClassName = L"TimerMainWnd";
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    RegisterClassW(&wc);
+
+    int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = A.cfg.w, hgt = A.cfg.h;
+    if (A.cfg.hasPos) {
+        RECT r = {A.cfg.x, A.cfg.y, A.cfg.x + A.cfg.w, A.cfg.y + A.cfg.h};
+        if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) { x = A.cfg.x; y = A.cfg.y; }
+    }
+    HWND h = CreateWindowExW(0, wc.lpszClassName, L"倒數計時器", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, hgt, nullptr, nullptr, inst, nullptr);
+    if (!h) return 1;
+    ShowWindow(h, show);
+    UpdateWindow(h);
+    MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    return (int)m.wParam;
+}

@@ -1,0 +1,29 @@
+# 倒數計時器 (Timer)
+
+Win32 / GDI 多組倒數計時器，MSVC x64，`/MT` 靜態連結，單一免安裝 `build\timer.exe`。
+
+## 功能
+- 時／分／秒設定；開始、暫停、重設；以 `GetTickCount64()` 計時，無漂移
+- 最多 3 組同時倒數，可自訂每組標籤（「新增」「移除」切換顯示組數）
+- 數字（Consolas）與版面隨視窗等比例縮放；雙重緩衝；最小視窗尺寸限制；高 DPI（Per-Monitor V2）
+- 自訂數字色／背景色，套用前以 WCAG 檢查對比度 ≥ 4.5:1，不足可一鍵切換黑／白或取消
+- 歸零時只播放一次 `MessageBeep`，可靜音；可視窗置頂
+- 設定存於執行檔同目錄 `config.xml`（UTF-8），損毀或不存在時自動重建預設值
+
+## 建置
+需 Visual Studio Build Tools（含 C++ x64）。缺少時安裝：
+```
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsoft.VisualStudio.Workload.VCTools --passive"
+```
+```
+build.bat          :: 產出 build\timer.exe
+build.bat test     :: 編譯並執行單元測試（全過 exit code 0）
+```
+
+## 文件
+見 [docs/architecture.md](docs/architecture.md)、[docs/config.md](docs/config.md)、[docs/usage.md](docs/usage.md)。
+
+## 版權與授權
+- 作者：嘸用
+- GitHub：https://github.com/mybobtw
+- 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
