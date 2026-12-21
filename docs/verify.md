@@ -2,6 +2,8 @@
 
 每個 Release 附有 `timer.exe.sha256`（SHA-256 雜湊值），同一份也存放在 `checksums/<版本>.sha256`。格式為 `<雜湊值> *timer.exe`。
 
+本機建置時，`build.bat` 也會在 `build\` 產生 `timer.exe.sha256`（自動以 `certutil` 計算）。重新編譯的檔案雜湊值會與已發佈版本不同（編譯時間戳記等），請以對應版本的雜湊值為準。
+
 ## Windows（cmd）
 ```
 certutil -hashfile timer.exe SHA256

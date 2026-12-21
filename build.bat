@@ -26,6 +26,13 @@ if errorlevel 1 goto fail
 cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
 if errorlevel 1 goto fail
 echo OK: %OUT%
+for %%f in ("%OUT%") do set "OUTNAME=%%~nxf"
+set "HASH="
+for /f "skip=1 tokens=* delims=" %%h in ('%SystemRoot%\System32\certutil.exe -hashfile "%OUT%" SHA256') do if not defined HASH set "HASH=%%h"
+if not defined HASH goto fail
+set "HASH=%HASH: =%"
+>"%OUT%.sha256" <nul set /p "=%HASH% *%OUTNAME%"
+echo SHA256: %HASH%
 exit /b 0
 :runtest
 cl %CF% /Fo:build\obj\ /Fe:build\test_core.exe tests\test_core.cpp src\xmlcfg.cpp /link /MACHINE:X64
