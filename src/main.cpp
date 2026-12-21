@@ -20,7 +20,7 @@ enum {
     TIMER_ID = 1
 };
 enum { K_LABEL, K_H, K_M, K_S, K_START, K_PAUSE, K_RESET, K_N };
-static const int kUiPx = 14;  // 介面字型 14px
+static const int kUiPx = 18;  // 介面字型 18px
 
 struct App {
     Config cfg;
@@ -64,14 +64,14 @@ struct PanelRects { RECT digits, edit[4], chip[3], btn[3]; int rowY; };
 static void ClientSize(int& w, int& h) {
     RECT rc; GetClientRect(A.hwnd, &rc); w = rc.right; h = rc.bottom;
 }
-static int ToolbarH() { return S(44); }
+static int ToolbarH() { return S(52); }
 static int PanelH(int h) { return (h - ToolbarH()) / A.cfg.count; }
 
 static PanelRects Layout(int i) {
     int W, H; ClientSize(W, H);
     PanelRects r = {};
     int ph = PanelH(H), top = ToolbarH() + i * ph;
-    int rowH = S(30), btnH = S(42), gap = S(4), m = S(8), eW = S(44), cW = S(22), bW = S(84);
+    int rowH = S(36), btnH = S(48), gap = S(4), m = S(8), eW = S(44), cW = S(26), bW = S(84);
     int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
     r.digits = {m, top + S(4), W - m, y - S(4)};
@@ -96,7 +96,7 @@ static void DoLayout() {
     int W, H; ClientSize(W, H);
     int n = 6, m = S(8), bw = (W - m * (n + 1)) / n;
     for (int k = 0; k < n; k++) {
-        RECT r = {m + k * (bw + m), S(7), m + k * (bw + m) + bw, S(7) + S(30)};
+        RECT r = {m + k * (bw + m), S(7), m + k * (bw + m) + bw, S(7) + S(38)};
         Place(A.gb[k], r);
     }
     for (int i = 0; i < 3; i++) {
