@@ -4,3 +4,4 @@ build/
 *.ilk
 *.tmp
 config.xml
+assets/logo_source.png
