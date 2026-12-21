@@ -80,10 +80,9 @@ static PanelRects Layout() {
     int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
     r.digits = {m, top + S(4), W - m, y - S(4)};
-    int fixed = 3 * (eW + cW + gap) + 3 * (bW + gap) + 2 * m;
-    int lblW = W - fixed; if (lblW < S(60)) lblW = S(60);
-    int x = m;
-    r.edit[0] = {x, ey, x + lblW, ey + rowH}; x += lblW + gap;
+    int rowW = 3 * (eW + cW + gap) + 3 * (bW + gap) - gap;
+    int x = (W - rowW) / 2; if (x < m) x = m;  // 控制列置中；名稱改在上方下拉選單編輯
+    r.edit[0] = {0, 0, 0, 0};
     for (int k = 0; k < 3; k++) {
         r.edit[k + 1] = {x, ey, x + eW, ey + rowH}; x += eW;
         r.chip[k] = {x, ey, x + cW, ey + rowH}; x += cW + gap;
@@ -112,8 +111,8 @@ static void DoLayout() {
     for (int i = 0; i < 3; i++) {
         bool vis = i == Cur() && i < A.cfg.count;  // 一次只顯示選取的一組
         for (int k = 0; k < K_N; k++) {
-            ShowWindow(A.ctl[i][k], vis ? SW_SHOWNA : SW_HIDE);
-            if (vis) Place(A.ctl[i][k], k <= K_S ? p.edit[k] : p.btn[k - K_START]);
+            ShowWindow(A.ctl[i][k], vis && k != K_LABEL ? SW_SHOWNA : SW_HIDE);  // 標籤輸入框隱藏，僅作資料儲存
+            if (vis && k != K_LABEL) Place(A.ctl[i][k], k <= K_S ? p.edit[k] : p.btn[k - K_START]);
         }
     }
     InvalidateRect(A.hwnd, nullptr, FALSE);
@@ -125,6 +124,7 @@ static void MakeFont() {
                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     for (int k = 0; k < 6; k++) if (A.gb[k]) SendMessageW(A.gb[k], WM_SETFONT, (WPARAM)A.ui, TRUE);
     if (A.sel) {
+        SendMessageW(A.sel, CB_LIMITTEXT, 12, 0);
         SendMessageW(A.sel, WM_SETFONT, (WPARAM)A.ui, TRUE);
         SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(32));
         SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(32));
@@ -157,8 +157,12 @@ static bool LabelUsed(const std::wstring& lab, int except) {
     for (int j = 0; j < A.cfg.count; j++) if (j != except && Norm(Label(j)) == Norm(lab)) return true;
     return false;
 }
-static void RefreshCombo() {  // 重建下拉清單（名稱＋執行中標記）並維持選取
-    if (!A.sel) return;
+static bool InCombo() {
+    HWND f = GetFocus();
+    return f && (f == A.sel || GetParent(f) == A.sel);
+}
+static void RefreshCombo(bool force = false) {  // 重建下拉清單（名稱＋執行中標記）並維持選取
+    if (!A.sel || (!force && InCombo())) return;  // 使用者正在輸入名稱時不重建，避免打斷
     SendMessageW(A.sel, CB_RESETCONTENT, 0, 0);
     for (int i = 0; i < A.cfg.count; i++) {
         std::wstring t = Label(i);
@@ -325,7 +329,7 @@ static void Create(HWND h) {
     A.dpi = GetDpiForWindow(h);
     for (int k = 0; k < 6; k++)
         A.gb[k] = CreateWindowW(L"BUTTON", kBtnText[k], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)(ID_ADD + k), nullptr, nullptr);
-    A.sel = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
+    A.sel = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
     for (int i = 0; i < 3; i++) {
         int base = ID_CTR_BASE + i * 10;
         for (int k = 0; k < K_N; k++) {
@@ -348,7 +352,7 @@ static void Create(HWND h) {
     UpdateToggleText();
     for (int i = 0; i < 3; i++) { ReadTime(i); CtrReset(A.st[i]); }
     A.ready = true;
-    RefreshCombo();
+    RefreshCombo(true);
     DoLayout();
     SetTimer(h, TIMER_ID, 100, nullptr);
 }
@@ -372,7 +376,7 @@ static void AddCounter() {
     DefaultTimeEdits(n);
     A.cfg.count++;
     A.cfg.active = n;
-    RefreshCombo(); DoLayout();
+    RefreshCombo(true); DoLayout();
 }
 static void RemoveCurrent() {
     int c = Cur(), n = A.cfg.count;
@@ -392,22 +396,29 @@ static void RemoveCurrent() {
     DefaultTimeEdits(n - 1);
     A.cfg.count = n - 1;
     if (A.cfg.active >= A.cfg.count) A.cfg.active = A.cfg.count - 1;
-    RefreshCombo(); DoLayout();
+    RefreshCombo(true); DoLayout();
 }
 
 static void OnCommand(int id, int code) {
     if (id == ID_SEL) {
-        if (code == CBN_SELCHANGE) {
+        if (code == CBN_EDITCHANGE) {  // 在下拉選單直接改名：同步到該組名稱
+            wchar_t b[64] = {}; GetWindowTextW(A.sel, b, 64);
+            std::wstring t = b;
+            const std::wstring mark = L"  \u25B6";
+            if (t.size() >= mark.size() && t.compare(t.size() - mark.size(), mark.size(), mark) == 0) t.erase(t.size() - mark.size());
+            A.busy = true; SetWindowTextW(A.ctl[Cur()][K_LABEL], t.c_str()); A.busy = false;
+        } else if (code == CBN_KILLFOCUS) {
+            MakeUnique(Cur()); RefreshCombo(true);
+        } else if (code == CBN_SELCHANGE) {
             int s = (int)SendMessageW(A.sel, CB_GETCURSEL, 0, 0);
-            if (s >= 0 && s < A.cfg.count) { A.cfg.active = s; DoLayout(); }
+            if (s >= 0 && s < A.cfg.count) { MakeUnique(Cur()); A.cfg.active = s; RefreshCombo(true); DoLayout(); }
         }
         return;
     }
     if (id >= ID_CTR_BASE && id < ID_CTR_BASE + 30) {
         int i = (id - ID_CTR_BASE) / 10, k = (id - ID_CTR_BASE) % 10;
         if (k == K_LABEL) {
-            if (code == EN_KILLFOCUS) { MakeUnique(i); RefreshCombo(); }
-            else if (code == EN_CHANGE && A.ready && !A.busy) RefreshCombo();
+            if (code == EN_CHANGE && A.ready && !A.busy) RefreshCombo();
         } else if (code == EN_CHANGE && A.ready && !A.busy && k >= K_H && k <= K_S) {
             A.busy = true;
             int mx = k == K_H ? 99 : 59;
