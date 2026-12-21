@@ -35,8 +35,11 @@ int main() {
     CHECK(!XmlToConfig("<config>&bad;</config>", d));
     CHECK(!XmlToConfig(x + "<x/>", d));
     // 數值夾限與預設
-    CHECK(XmlToConfig("<config><counters count=\"9\"><counter index=\"1\" minutes=\"99\">T</counter></counters></config>", d));
+    CHECK(XmlToConfig("<config version=\"2\"><counters count=\"9\"><counter index=\"1\" minutes=\"99\">T</counter></counters></config>", d));
     CHECK(d.count == 3 && d.c[0].m == 59 && d.c[0].label == L"T");
+    // 舊版設定檔（version 1，只有 1 組）→ 改用內建三組，其他設定保留
+    { Config o; CHECK(XmlToConfig("<config version=\"1\"><display foreground=\"#112233\"/><counters count=\"1\"><counter index=\"1\" minutes=\"7\">X</counter></counters></config>", o));
+      CHECK(o.count == 3 && o.c[0].m == 5 && o.c[1].m == 10 && o.c[2].m == 15 && o.fg == RGB(0x11, 0x22, 0x33)); }
     // 檔案往返
     CHECK(SaveConfigFile(L"test_config.tmp.xml", a));
     Config e;

@@ -19,6 +19,8 @@ if not exist build\obj mkdir build\obj
 if not defined OUT set "OUT=build\timer.exe"
 set "CF=/nologo /O2 /MT /W4 /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE"
 if /i "%~1"=="test" goto runtest
+tasklist /fi "imagename eq timer.exe" 2>nul | "%SystemRoot%\System32\find.exe" /i "timer.exe" >nul
+if not errorlevel 1 if "%OUT%"=="build\timer.exe" echo [error] timer.exe is running. Exit it from the tray icon first, then rebuild.& exit /b 1
 rc /nologo /fo build\obj\app.res src\app.rc
 if errorlevel 1 goto fail
 cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64

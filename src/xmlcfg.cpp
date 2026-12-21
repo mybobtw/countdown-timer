@@ -55,7 +55,7 @@ static bool ParseHex(const std::string& s, COLORREF& out) {
 
 std::string ConfigToXml(const Config& g) {
     char b[512];
-    std::string x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config version=\"1\">\n";
+    std::string x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config version=\"2\">\n";
     if (g.hasPos) snprintf(b, sizeof b, "  <window x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fullscreen=\"%d\"/>\n",
                            g.x, g.y, g.w, g.h, g.fullscreen ? 1 : 0);
     else snprintf(b, sizeof b, "  <window width=\"%d\" height=\"%d\" fullscreen=\"%d\"/>\n", g.w, g.h, g.fullscreen ? 1 : 0);
@@ -207,6 +207,8 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
     if (!p.misc() || !p.elem(root) || !p.misc() || p.i != xml.size() || root.name != "config") return false;
 
     Config g;
+    // 舊版（version < 2）設定檔的組別資料不沿用，改用內建三組（5／10／15 分鐘）
+    const bool keepCounters = GetInt(&root, "version", 1, 1, 9999) >= 2;
     if (const Node* w = Child(root, "window")) {
         g.hasPos = w->attr.count("x") && w->attr.count("y");
         g.x = GetInt(w, "x", 0, -32000, 32000);
@@ -222,7 +224,7 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
         if (b != d->attr.end()) ParseHex(b->second, g.bg);
     }
     g.mute = GetInt(Child(root, "sound"), "mute", 0, 0, 1) != 0;
-    if (const Node* cs = Child(root, "counters")) {
+    if (const Node* cs = keepCounters ? Child(root, "counters") : nullptr) {
         g.count = GetInt(cs, "count", g.count, 1, 3);
         g.active = GetInt(cs, "active", 1, 1, 3) - 1;
         if (g.active >= g.count) g.active = g.count - 1;
