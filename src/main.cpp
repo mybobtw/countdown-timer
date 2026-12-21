@@ -437,7 +437,7 @@ static void DrawBtn(const DRAWITEMSTRUCT* d) {
 }
 
 // ---------- 系統匣 ----------
-static UINT g_wmTaskbar = 0;
+static UINT g_wmTaskbar = 0, g_wmShowMe = 0;
 static void TrayAdd() {
     NOTIFYICONDATAW n = {sizeof n};
     n.hWnd = A.hwnd; n.uID = 1; n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
@@ -648,12 +648,22 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_ENDSESSION: if (w) SaveAll(); return 0;
     case WM_DESTROY: KillTimer(h, TIMER_ID); TrayDel(); PostQuitMessage(0); return 0;
     }
+    if (g_wmShowMe && msg == g_wmShowMe) { ShowMain(); return 0; }  // 第二個執行個體要求顯示本視窗
     if (g_wmTaskbar && msg == g_wmTaskbar) { TrayAdd(); return 0; }  // 檔案總管重啟後重新加入圖示
     return DefWindowProcW(h, msg, w, l);
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // 單一執行個體：已在執行就喚出既有視窗後結束
+    g_wmShowMe = RegisterWindowMessageW(L"TimerShowMe_8f3a1c");
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\TimerApp_8f3a1c_SingleInstance");
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        HWND other = FindWindowW(L"TimerMainWnd", nullptr);
+        if (other) PostMessageW(other, g_wmShowMe, 0, 0);
+        CloseHandle(mutex);
+        return 0;
+    }
     GdiplusStartupInput gsi; ULONG_PTR gtok = 0;
     GdiplusStartup(&gtok, &gsi, nullptr);
     g_wmTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
@@ -694,5 +704,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             continue;
         } TranslateMessage(&m); DispatchMessageW(&m); }
     GdiplusShutdown(gtok);
+    if (mutex) CloseHandle(mutex);
     return (int)m.wParam;
 }
