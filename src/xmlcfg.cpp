@@ -61,7 +61,7 @@ std::string ConfigToXml(const Config& g) {
     else snprintf(b, sizeof b, "  <window width=\"%d\" height=\"%d\" fullscreen=\"%d\"/>\n", g.w, g.h, g.fullscreen ? 1 : 0);
     x += b;
     x += "  <display foreground=\"" + HexOf(g.fg) + "\" background=\"" + HexOf(g.bg) + "\"/>\n";
-    snprintf(b, sizeof b, "  <sound mute=\"%d\"/>\n  <counters count=\"%d\">\n", g.mute ? 1 : 0, g.count);
+    snprintf(b, sizeof b, "  <sound mute=\"%d\"/>\n  <counters count=\"%d\" active=\"%d\">\n", g.mute ? 1 : 0, g.count, g.active + 1);
     x += b;
     for (int i = 0; i < 3; i++) {
         snprintf(b, sizeof b, "    <counter index=\"%d\" hours=\"%d\" minutes=\"%d\" seconds=\"%d\">", i + 1, g.c[i].h, g.c[i].m, g.c[i].s);
@@ -224,6 +224,8 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
     g.mute = GetInt(Child(root, "sound"), "mute", 0, 0, 1) != 0;
     if (const Node* cs = Child(root, "counters")) {
         g.count = GetInt(cs, "count", 1, 1, 3);
+        g.active = GetInt(cs, "active", 1, 1, 3) - 1;
+        if (g.active >= g.count) g.active = g.count - 1;
         for (const Node& k : cs->kids) {
             if (k.name != "counter") continue;
             int idx = GetInt(&k, "index", 0, 0, 3);

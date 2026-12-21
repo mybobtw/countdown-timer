@@ -15,7 +15,7 @@
 #pragma comment(lib, "comdlg32.lib")
 
 enum {
-    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL,
+    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
     TIMER_ID = 1
 };
@@ -29,6 +29,7 @@ struct App {
     HWND hwnd = nullptr;
     HWND ctl[3][K_N] = {};
     HWND gb[6] = {};
+    HWND sel = nullptr;  // 組別下拉選單
     HFONT ui = nullptr;
     int dpi = 96;
     bool ready = false, busy = false;
@@ -68,13 +69,13 @@ struct PanelRects { RECT digits, edit[4], chip[3], btn[3]; int rowY; };
 static void ClientSize(int& w, int& h) {
     RECT rc; GetClientRect(A.hwnd, &rc); w = rc.right; h = rc.bottom;
 }
-static int ToolbarH() { return S(52); }
-static int PanelH(int h) { return (h - ToolbarH()) / A.cfg.count; }
+static int ToolbarH() { return S(100); }
+static int Cur() { return A.cfg.active; }
 
-static PanelRects Layout(int i) {
+static PanelRects Layout() {
     int W, H; ClientSize(W, H);
     PanelRects r = {};
-    int ph = PanelH(H), top = ToolbarH() + i * ph;
+    int top = ToolbarH(), ph = H - top;
     int rowH = S(36), btnH = S(48), gap = S(4), m = S(8), eW = S(44), cW = S(26), bW = S(84);
     int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
@@ -98,18 +99,21 @@ static void Place(HWND h, const RECT& r) {
 static void DoLayout() {
     if (!A.ready) return;
     int W, H; ClientSize(W, H);
-    int n = 6, m = S(8), bw = (W - m * (n + 1)) / n;
-    for (int k = 0; k < n; k++) {
-        RECT r = {m + k * (bw + m), S(7), m + k * (bw + m) + bw, S(7) + S(38)};
-        Place(A.gb[k], r);
-    }
+    int m = S(8), bh = S(38), y1 = S(8), y2 = S(54);
+    // 第一列：[組別下拉選單][新增][移除]；第二列：[數字色][背景色][靜音][全螢幕]
+    int bw1 = S(100), selW = W - m * 4 - bw1 * 2;
+    RECT rs = {m, y1, m + selW, y1 + S(260)};  // 高度含下拉清單
+    Place(A.sel, rs);
+    Place(A.gb[0], RECT{m * 2 + selW, y1, m * 2 + selW + bw1, y1 + bh});
+    Place(A.gb[1], RECT{m * 3 + selW + bw1, y1, m * 3 + selW + bw1 * 2, y1 + bh});
+    int n = 4, bw = (W - m * (n + 1)) / n;
+    for (int k = 0; k < n; k++) Place(A.gb[2 + k], RECT{m + k * (bw + m), y2, m + k * (bw + m) + bw, y2 + bh});
+    PanelRects p = Layout();
     for (int i = 0; i < 3; i++) {
-        bool vis = i < A.cfg.count;
-        PanelRects p = Layout(i);
+        bool vis = i == Cur() && i < A.cfg.count;  // 一次只顯示選取的一組
         for (int k = 0; k < K_N; k++) {
             ShowWindow(A.ctl[i][k], vis ? SW_SHOWNA : SW_HIDE);
-            if (!vis) continue;
-            Place(A.ctl[i][k], k <= K_S ? p.edit[k] : p.btn[k - K_START]);
+            if (vis) Place(A.ctl[i][k], k <= K_S ? p.edit[k] : p.btn[k - K_START]);
         }
     }
     InvalidateRect(A.hwnd, nullptr, FALSE);
@@ -120,6 +124,11 @@ static void MakeFont() {
     A.ui = CreateFontW(-MulDiv(kUiPx, A.dpi, 96), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     for (int k = 0; k < 6; k++) if (A.gb[k]) SendMessageW(A.gb[k], WM_SETFONT, (WPARAM)A.ui, TRUE);
+    if (A.sel) {
+        SendMessageW(A.sel, WM_SETFONT, (WPARAM)A.ui, TRUE);
+        SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(32));
+        SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(32));
+    }
     for (int i = 0; i < 3; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)A.ui, TRUE);
 }
 
@@ -134,6 +143,38 @@ static void ReadTime(int i) {
 }
 static void SetNum(int i, int k, int v) {
     wchar_t b[8]; swprintf_s(b, L"%d", v); SetWindowTextW(A.ctl[i][k], b);
+}
+static std::wstring Label(int i) {
+    wchar_t b[64] = {}; GetWindowTextW(A.ctl[i][K_LABEL], b, 64);
+    return b;
+}
+static std::wstring Norm(const std::wstring& s) {  // 比對用：忽略空白與大小寫（「計時器2」=「計時器 2」）
+    std::wstring o;
+    for (wchar_t c : s) if (c != L' ' && c != L'\t' && c != 0x3000) o += (wchar_t)towlower(c);
+    return o;
+}
+static bool LabelUsed(const std::wstring& lab, int except) {
+    for (int j = 0; j < A.cfg.count; j++) if (j != except && Norm(Label(j)) == Norm(lab)) return true;
+    return false;
+}
+static void RefreshCombo() {  // 重建下拉清單（名稱＋執行中標記）並維持選取
+    if (!A.sel) return;
+    SendMessageW(A.sel, CB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < A.cfg.count; i++) {
+        std::wstring t = Label(i);
+        if (A.st[i].running) t += L"  \u25B6";
+        SendMessageW(A.sel, CB_ADDSTRING, 0, (LPARAM)t.c_str());
+    }
+    SendMessageW(A.sel, CB_SETCURSEL, Cur(), 0);
+}
+static void MakeUnique(int i) {  // 名稱不可空白、不可重複，重複時自動加 (2)、(3)
+    std::wstring s = Label(i);
+    size_t b = s.find_first_not_of(L" \t"), e = s.find_last_not_of(L" \t");
+    s = b == std::wstring::npos ? L"" : s.substr(b, e - b + 1);
+    if (s.empty()) s = L"計時器 " + std::to_wstring(i + 1);
+    std::wstring base = s;
+    for (int n = 2; LabelUsed(s, i) && n < 100; n++) s = base + L" (" + std::to_wstring(n) + L")";
+    if (s != Label(i)) SetWindowTextW(A.ctl[i][K_LABEL], s.c_str());
 }
 static void UpdateToggleText() {
     SetWindowTextW(A.gb[4], A.cfg.mute ? L"靜音:開" : L"靜音:關");
@@ -192,8 +233,8 @@ static void SaveAll() {
         g.h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
     }
     for (int i = 0; i < 3; i++) {
-        wchar_t b[64] = {}; GetWindowTextW(A.ctl[i][K_LABEL], b, 64);
-        g.c[i].label = b;
+        if (i < g.count) MakeUnique(i);
+        g.c[i].label = Label(i);
         g.c[i].h = ReadEdit(i, K_H, 99); g.c[i].m = ReadEdit(i, K_M, 59); g.c[i].s = ReadEdit(i, K_S, 59);
     }
     SaveConfigFile(A.cfgPath, g);
@@ -215,8 +256,9 @@ static void Paint() {
 
     tick_t now = GetTickCount64();
     HBRUSH chipB = CreateSolidBrush(RGB(0, 110, 150)), sepB = CreateSolidBrush(RGB(110, 110, 110));
-    for (int i = 0; i < A.cfg.count; i++) {
-        PanelRects p = Layout(i);
+    {
+        int i = Cur();
+        PanelRects p = Layout();
         tick_t t = CtrDisplaySec(A.st[i], now);
         wchar_t txt[16];
         swprintf_s(txt, L"%02d:%02d:%02d", (int)(t / 3600 > 99 ? 99 : t / 3600), (int)(t / 60 % 60), (int)(t % 60));
@@ -246,7 +288,6 @@ static void Paint() {
             DrawTextW(m, u[k], -1, &p.chip[k], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(m, ou);
-        if (i > 0) { RECT s = {0, ToolbarH() + i * PanelH(H), W, ToolbarH() + i * PanelH(H) + 1}; FillRect(m, &s, sepB); }
         A.shown[i] = t;
     }
     BitBlt(dc, 0, 0, W, H, m, 0, 0, SRCCOPY);
@@ -284,6 +325,7 @@ static void Create(HWND h) {
     A.dpi = GetDpiForWindow(h);
     for (int k = 0; k < 6; k++)
         A.gb[k] = CreateWindowW(L"BUTTON", kBtnText[k], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)(ID_ADD + k), nullptr, nullptr);
+    A.sel = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
     for (int i = 0; i < 3; i++) {
         int base = ID_CTR_BASE + i * 10;
         for (int k = 0; k < K_N; k++) {
@@ -300,18 +342,73 @@ static void Create(HWND h) {
         SetWindowTextW(A.ctl[i][K_LABEL], A.cfg.c[i].label.c_str());
         SetNum(i, K_H, A.cfg.c[i].h); SetNum(i, K_M, A.cfg.c[i].m); SetNum(i, K_S, A.cfg.c[i].s);
     }
+    for (int i = 0; i < A.cfg.count; i++) MakeUnique(i);
+    if (A.cfg.active >= A.cfg.count) A.cfg.active = 0;
     MakeFont();
     UpdateToggleText();
     for (int i = 0; i < 3; i++) { ReadTime(i); CtrReset(A.st[i]); }
     A.ready = true;
+    RefreshCombo();
     DoLayout();
     SetTimer(h, TIMER_ID, 100, nullptr);
 }
 
+static void DefaultTimeEdits(int i) {
+    A.busy = true;
+    SetNum(i, K_H, 0); SetNum(i, K_M, 5); SetNum(i, K_S, 0);
+    A.busy = false;
+    ReadTime(i); CtrReset(A.st[i]);
+}
+static void AddCounter() {
+    if (A.cfg.count >= 3) return;
+    int n = A.cfg.count;
+    std::wstring lab;
+    for (int k = 1; k <= 3; k++) {  // 取第一個未被使用的預設名稱
+        lab = L"計時器 " + std::to_wstring(k);
+        if (!LabelUsed(lab, -1)) break;
+    }
+    A.busy = true; SetWindowTextW(A.ctl[n][K_LABEL], lab.c_str()); A.busy = false;
+    A.st[n] = CounterState();
+    DefaultTimeEdits(n);
+    A.cfg.count++;
+    A.cfg.active = n;
+    RefreshCombo(); DoLayout();
+}
+static void RemoveCurrent() {
+    int c = Cur(), n = A.cfg.count;
+    if (n <= 1) return;
+    std::wstring msg = L"移除「" + Label(c) + L"」？";
+    if (MessageBoxW(A.hwnd, msg.c_str(), L"移除計時器", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
+    A.busy = true;
+    for (int k = c; k < n - 1; k++) {  // 後面的組別依序往前移
+        SetWindowTextW(A.ctl[k][K_LABEL], Label(k + 1).c_str());
+        for (int e = K_H; e <= K_S; e++) { wchar_t b[8] = {}; GetWindowTextW(A.ctl[k + 1][e], b, 8); SetWindowTextW(A.ctl[k][e], b); }
+        A.st[k] = A.st[k + 1];
+    }
+    std::wstring dflt = L"計時器 " + std::to_wstring(n);
+    SetWindowTextW(A.ctl[n - 1][K_LABEL], dflt.c_str());
+    A.busy = false;
+    A.st[n - 1] = CounterState();
+    DefaultTimeEdits(n - 1);
+    A.cfg.count = n - 1;
+    if (A.cfg.active >= A.cfg.count) A.cfg.active = A.cfg.count - 1;
+    RefreshCombo(); DoLayout();
+}
+
 static void OnCommand(int id, int code) {
+    if (id == ID_SEL) {
+        if (code == CBN_SELCHANGE) {
+            int s = (int)SendMessageW(A.sel, CB_GETCURSEL, 0, 0);
+            if (s >= 0 && s < A.cfg.count) { A.cfg.active = s; DoLayout(); }
+        }
+        return;
+    }
     if (id >= ID_CTR_BASE && id < ID_CTR_BASE + 30) {
         int i = (id - ID_CTR_BASE) / 10, k = (id - ID_CTR_BASE) % 10;
-        if (code == EN_CHANGE && A.ready && !A.busy && k >= K_H && k <= K_S) {
+        if (k == K_LABEL) {
+            if (code == EN_KILLFOCUS) { MakeUnique(i); RefreshCombo(); }
+            else if (code == EN_CHANGE && A.ready && !A.busy) RefreshCombo();
+        } else if (code == EN_CHANGE && A.ready && !A.busy && k >= K_H && k <= K_S) {
             A.busy = true;
             int mx = k == K_H ? 99 : 59;
             wchar_t b[8] = {}; GetWindowTextW(A.ctl[i][k], b, 8);
@@ -324,16 +421,15 @@ static void OnCommand(int id, int code) {
             if (k == K_START) CtrStart(A.st[i], now);
             else if (k == K_PAUSE) CtrPause(A.st[i], now);
             else { ReadTime(i); CtrReset(A.st[i]); }
+            RefreshCombo();
             InvalidateRect(A.hwnd, nullptr, FALSE);
         }
         return;
     }
     if (code != BN_CLICKED) return;
     switch (id) {
-    case ID_ADD: if (A.cfg.count < 3) { A.cfg.count++; DoLayout(); } break;
-    case ID_DEL:
-        if (A.cfg.count > 1) { A.cfg.count--; CtrReset(A.st[A.cfg.count]); DoLayout(); }
-        break;
+    case ID_ADD: AddCounter(); break;
+    case ID_DEL: RemoveCurrent(); break;
     case ID_FG: { COLORREF c = A.cfg.fg; if (PickColor(c)) TryColors(c, A.cfg.bg, true); break; }
     case ID_BG: { COLORREF c = A.cfg.bg; if (PickColor(c)) TryColors(A.cfg.fg, c, false); break; }
     case ID_MUTE: A.cfg.mute = !A.cfg.mute; UpdateToggleText(); break;
@@ -352,13 +448,16 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_TIMER: {
         tick_t now = GetTickCount64();
         for (int i = 0; i < 3; i++) {
-            if (CtrTick(A.st[i], now) && !A.cfg.mute) MessageBeep(MB_ICONEXCLAMATION);  // 每次歸零只響一次
-            if (CtrDisplaySec(A.st[i], now) != A.shown[i]) InvalidateRect(h, nullptr, FALSE);
+            if (CtrTick(A.st[i], now)) {  // 每次歸零只響一次（含背景執行中的組別）
+                if (!A.cfg.mute) MessageBeep(MB_ICONEXCLAMATION);
+                RefreshCombo();
+            }
+            if (i == Cur() && CtrDisplaySec(A.st[i], now) != A.shown[i]) InvalidateRect(h, nullptr, FALSE);
         }
         return 0;
     }
     case WM_GETMINMAXINFO: {
-        RECT r = {0, 0, S(620), ToolbarH() + 3 * S(130)};
+        RECT r = {0, 0, S(620), ToolbarH() + S(220)};
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, A.dpi);
         MINMAXINFO* mi = (MINMAXINFO*)l;
         mi->ptMinTrackSize.x = r.right - r.left;

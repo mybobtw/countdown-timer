@@ -16,6 +16,7 @@ struct Config {
     bool fullscreen = false;
     bool mute = false;
     int count = 1;                       // 1..3
+    int active = 0;                      // 目前顯示的組別 0..2
     COLORREF fg = RGB(0, 255, 0);
     COLORREF bg = RGB(0, 0, 0);
     CounterCfg c[3];
