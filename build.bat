@@ -18,7 +18,9 @@ if not exist build mkdir build
 if not exist build\obj mkdir build\obj
 set "CF=/nologo /O2 /MT /W4 /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE"
 if /i "%~1"=="test" goto runtest
-cl %CF% /Fo:build\obj\ /Fe:build\timer.exe src\main.cpp src\xmlcfg.cpp /link /SUBSYSTEM:WINDOWS /MACHINE:X64
+rc /nologo /fo build\obj\app.res src\app.rc
+if errorlevel 1 goto fail
+cl %CF% /Fo:build\obj\ /Fe:build\timer.exe src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
 if errorlevel 1 goto fail
 echo OK: build\timer.exe
 exit /b 0

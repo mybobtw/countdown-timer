@@ -1,5 +1,7 @@
 # 倒數計時器 (Timer)
 
+<img src="logo.png" width="96" alt="logo">
+
 Win32 / GDI 多組倒數計時器，MSVC x64，`/MT` 靜態連結，單一免安裝 `build\timer.exe`。
 
 ## 功能

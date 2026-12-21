@@ -1,0 +1,3 @@
+// app.rc - exe icon (resource id 1)
+// Author: mybobtw (https://github.com/mybobtw)
+1 ICON "..\\assets\\icon.ico"

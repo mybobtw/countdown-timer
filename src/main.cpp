@@ -374,6 +374,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     WNDCLASSW wc = {};
     wc.lpfnWndProc = WndProc; wc.hInstance = inst; wc.lpszClassName = L"TimerMainWnd";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
     RegisterClassW(&wc);
 
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = A.cfg.w, hgt = A.cfg.h;
@@ -383,6 +384,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     }
     HWND h = CreateWindowExW(0, wc.lpszClassName, L"倒數計時器", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, hgt, nullptr, nullptr, inst, nullptr);
     if (!h) return 1;
+    SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     ShowWindow(h, show);
     UpdateWindow(h);
     MSG m;
