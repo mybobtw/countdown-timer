@@ -4,7 +4,7 @@
 
 ```xml
 <config version="1">
-  <window x="100" y="100" width="720" height="560" topmost="0"/>
+  <window x="100" y="100" width="720" height="560" fullscreen="0"/>
   <display foreground="#00FF00" background="#000000"/>
   <sound mute="0"/>
   <counters count="1">
@@ -18,7 +18,7 @@
 |---|---|---|
 | `window@x,y` | 視窗位置；省略則由系統決定 | 螢幕外自動忽略 |
 | `window@width,height` | 視窗尺寸（像素） | 200–20000 |
-| `window@topmost` | 置頂 | 0/1 |
+| `window@fullscreen` | 全螢幕（儲存的 x,y,width,height 為還原後的視窗） | 0/1 |
 | `display@foreground/background` | 數字色／底色（`#RRGGBB`） | |
 | `sound@mute` | 靜音 | 0/1 |
 | `counters@count` | 顯示組數 | 1–3 |

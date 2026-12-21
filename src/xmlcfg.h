@@ -13,7 +13,7 @@ struct CounterCfg {
 struct Config {
     bool hasPos = false;
     int x = 0, y = 0, w = 720, h = 560;
-    bool topmost = false;
+    bool fullscreen = false;
     bool mute = false;
     int count = 1;                       // 1..3
     COLORREF fg = RGB(0, 255, 0);

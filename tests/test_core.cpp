@@ -12,14 +12,14 @@ int main() {
     // XML 往返與跳脫
     Config a;
     a.c[0].label = L"a<b>&\"'中文";
-    a.count = 3; a.mute = true; a.topmost = true; a.hasPos = true; a.x = -10; a.y = 20; a.w = 800; a.h = 600;
+    a.count = 3; a.mute = true; a.fullscreen = true; a.hasPos = true; a.x = -10; a.y = 20; a.w = 800; a.h = 600;
     a.fg = RGB(255, 255, 255); a.c[1].h = 2; a.c[1].m = 30; a.c[1].s = 15;
     std::string x = ConfigToXml(a);
     CHECK(x.find("a&lt;b&gt;&amp;&quot;&apos;") != std::string::npos);
     Config b;
     CHECK(XmlToConfig(x, b));
     CHECK(b.c[0].label == a.c[0].label);
-    CHECK(b.count == 3 && b.mute && b.topmost && b.hasPos && b.x == -10 && b.w == 800);
+    CHECK(b.count == 3 && b.mute && b.fullscreen && b.hasPos && b.x == -10 && b.w == 800);
     CHECK(b.fg == RGB(255, 255, 255) && b.bg == RGB(0, 0, 0));
     CHECK(b.c[1].h == 2 && b.c[1].m == 30 && b.c[1].s == 15);
     // 無位置時不寫 x/y，重新讀取仍為 hasPos=false

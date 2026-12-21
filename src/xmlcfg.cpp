@@ -56,9 +56,9 @@ static bool ParseHex(const std::string& s, COLORREF& out) {
 std::string ConfigToXml(const Config& g) {
     char b[512];
     std::string x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config version=\"1\">\n";
-    if (g.hasPos) snprintf(b, sizeof b, "  <window x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" topmost=\"%d\"/>\n",
-                           g.x, g.y, g.w, g.h, g.topmost ? 1 : 0);
-    else snprintf(b, sizeof b, "  <window width=\"%d\" height=\"%d\" topmost=\"%d\"/>\n", g.w, g.h, g.topmost ? 1 : 0);
+    if (g.hasPos) snprintf(b, sizeof b, "  <window x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fullscreen=\"%d\"/>\n",
+                           g.x, g.y, g.w, g.h, g.fullscreen ? 1 : 0);
+    else snprintf(b, sizeof b, "  <window width=\"%d\" height=\"%d\" fullscreen=\"%d\"/>\n", g.w, g.h, g.fullscreen ? 1 : 0);
     x += b;
     x += "  <display foreground=\"" + HexOf(g.fg) + "\" background=\"" + HexOf(g.bg) + "\"/>\n";
     snprintf(b, sizeof b, "  <sound mute=\"%d\"/>\n  <counters count=\"%d\">\n", g.mute ? 1 : 0, g.count);
@@ -213,7 +213,7 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
         g.y = GetInt(w, "y", 0, -32000, 32000);
         g.w = GetInt(w, "width", g.w, 200, 20000);
         g.h = GetInt(w, "height", g.h, 200, 20000);
-        g.topmost = GetInt(w, "topmost", 0, 0, 1) != 0;
+        g.fullscreen = GetInt(w, "fullscreen", 0, 0, 1) != 0;
     }
     if (const Node* d = Child(root, "display")) {
         auto f = d->attr.find("foreground");

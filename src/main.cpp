@@ -15,7 +15,7 @@
 #pragma comment(lib, "comdlg32.lib")
 
 enum {
-    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_TOP,
+    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
     TIMER_ID = 1
 };
@@ -35,6 +35,10 @@ struct App {
     std::wstring cfgPath;
     const wchar_t* mono = L"Consolas";
 } A;
+
+static bool g_full = false;
+static WINDOWPLACEMENT g_prev = {sizeof g_prev};
+static void SetFullscreen(bool on);
 
 static int S(int v) { return MulDiv(v, A.dpi, 96); }
 static const wchar_t* kBtnText[6] = {L"新增", L"移除", L"數字色", L"背景色", L"", L""};
@@ -133,10 +137,27 @@ static void SetNum(int i, int k, int v) {
 }
 static void UpdateToggleText() {
     SetWindowTextW(A.gb[4], A.cfg.mute ? L"靜音:開" : L"靜音:關");
-    SetWindowTextW(A.gb[5], A.cfg.topmost ? L"置頂:開" : L"置頂:關");
+    SetWindowTextW(A.gb[5], g_full ? L"全螢幕:開" : L"全螢幕:關");
 }
-static void ApplyTopmost() {
-    SetWindowPos(A.hwnd, A.cfg.topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+static void SetFullscreen(bool on) {
+    if (on == g_full) return;
+    LONG_PTR st = GetWindowLongPtrW(A.hwnd, GWL_STYLE);
+    if (on) {
+        MONITORINFO mi = {sizeof mi};
+        GetWindowPlacement(A.hwnd, &g_prev);
+        if (!GetMonitorInfoW(MonitorFromWindow(A.hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
+        SetWindowLongPtrW(A.hwnd, GWL_STYLE, st & ~(LONG_PTR)WS_OVERLAPPEDWINDOW);
+        SetWindowPos(A.hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    } else {
+        SetWindowLongPtrW(A.hwnd, GWL_STYLE, st | WS_OVERLAPPEDWINDOW);
+        SetWindowPlacement(A.hwnd, &g_prev);
+        SetWindowPos(A.hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    }
+    g_full = on;
+    A.cfg.fullscreen = on;
+    UpdateToggleText();
+    DoLayout();
 }
 
 // 套用顏色前依 WCAG 檢查 >= 4.5:1；不足時提示，可一鍵切換另一色或取消
@@ -164,7 +185,8 @@ static bool PickColor(COLORREF& c) {
 static void SaveAll() {
     Config& g = A.cfg;
     WINDOWPLACEMENT wp = {sizeof wp};
-    if (GetWindowPlacement(A.hwnd, &wp)) {
+    if (g_full) wp = g_prev;  // 全螢幕時儲存還原後的視窗位置
+    if (g_full || GetWindowPlacement(A.hwnd, &wp)) {
         g.hasPos = true; g.x = wp.rcNormalPosition.left; g.y = wp.rcNormalPosition.top;
         g.w = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
         g.h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
@@ -236,7 +258,7 @@ static void Paint() {
 static COLORREF BtnColor(int id) {
     if (id == ID_ADD || id == ID_DEL) return RGB(30, 90, 180);
     if (id == ID_FG || id == ID_BG) return RGB(110, 60, 160);
-    if (id == ID_MUTE || id == ID_TOP) return RGB(150, 90, 20);
+    if (id == ID_MUTE || id == ID_FULL) return RGB(150, 90, 20);
     int k = (id - ID_CTR_BASE) % 10;
     if (k == K_START) return RGB(30, 130, 60);
     if (k == K_PAUSE) return RGB(170, 115, 0);
@@ -283,7 +305,6 @@ static void Create(HWND h) {
     for (int i = 0; i < 3; i++) { ReadTime(i); CtrReset(A.st[i]); }
     A.ready = true;
     DoLayout();
-    ApplyTopmost();
     SetTimer(h, TIMER_ID, 100, nullptr);
 }
 
@@ -316,7 +337,7 @@ static void OnCommand(int id, int code) {
     case ID_FG: { COLORREF c = A.cfg.fg; if (PickColor(c)) TryColors(c, A.cfg.bg, true); break; }
     case ID_BG: { COLORREF c = A.cfg.bg; if (PickColor(c)) TryColors(A.cfg.fg, c, false); break; }
     case ID_MUTE: A.cfg.mute = !A.cfg.mute; UpdateToggleText(); break;
-    case ID_TOP: A.cfg.topmost = !A.cfg.topmost; UpdateToggleText(); ApplyTopmost(); break;
+    case ID_FULL: SetFullscreen(!g_full); break;
     }
 }
 
@@ -387,7 +408,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
     ShowWindow(h, show);
     UpdateWindow(h);
+    if (A.cfg.fullscreen) SetFullscreen(true);
     MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        if (m.message == WM_KEYDOWN && (m.wParam == VK_F11 || (m.wParam == VK_ESCAPE && g_full))) {  // F11 切換、Esc 離開
+            SetFullscreen(m.wParam == VK_F11 ? !g_full : false);
+            continue;
+        } TranslateMessage(&m); DispatchMessageW(&m); }
     return (int)m.wParam;
 }
