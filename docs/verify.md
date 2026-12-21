@@ -1,0 +1,28 @@
+# 驗證下載的 timer.exe
+
+每個 Release 附有 `timer.exe.sha256`（SHA-256 雜湊值），同一份也存放在 `checksums/<版本>.sha256`。格式為 `<雜湊值> *timer.exe`。
+
+## Windows（cmd）
+```
+certutil -hashfile timer.exe SHA256
+```
+輸出的雜湊值需與 `.sha256` 檔內容完全相同（大小寫不拘）。
+
+## Windows（PowerShell）
+```
+(Get-FileHash .\timer.exe -Algorithm SHA256).Hash
+```
+
+## Git Bash / Linux
+將 `timer.exe` 與 `timer.exe.sha256` 放在同一資料夾後執行：
+```
+sha256sum -c timer.exe.sha256
+```
+顯示 `timer.exe: OK` 即通過。
+
+## 已發佈版本
+| 版本 | SHA-256 |
+|---|---|
+| 20261221_160404 | `b34c30fd689e63fdfb4bf49b06ecace8e99907281db3d9374a50af9c199e2e6e` |
+
+注意：雜湊值只能確認檔案未被更動，無法取代數位簽章；目前的執行檔尚未簽章。

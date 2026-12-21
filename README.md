@@ -30,6 +30,7 @@ build.bat test     :: 編譯並執行單元測試（全過 exit code 0）
 - [config.xml 欄位](docs/config.md)
 - [操作說明](docs/usage.md)
 - [變更紀錄](docs/changelog.md)
+- [驗證下載的 timer.exe（SHA-256）](docs/verify.md)
 
 ## 版權與授權
 - 作者：嘸用
