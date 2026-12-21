@@ -71,19 +71,19 @@ static PanelRects Layout(int i) {
     int W, H; ClientSize(W, H);
     PanelRects r = {};
     int ph = PanelH(H), top = ToolbarH() + i * ph;
-    int rowH = S(30), gap = S(4), m = S(8), eW = S(44), cW = S(22), bW = S(60);
-    int y = top + ph - rowH - S(6);
+    int rowH = S(30), btnH = S(42), gap = S(4), m = S(8), eW = S(44), cW = S(22), bW = S(84);
+    int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
     r.digits = {m, top + S(4), W - m, y - S(4)};
     int fixed = 3 * (eW + cW + gap) + 3 * (bW + gap) + 2 * m;
     int lblW = W - fixed; if (lblW < S(60)) lblW = S(60);
     int x = m;
-    r.edit[0] = {x, y, x + lblW, y + rowH}; x += lblW + gap;
+    r.edit[0] = {x, ey, x + lblW, ey + rowH}; x += lblW + gap;
     for (int k = 0; k < 3; k++) {
-        r.edit[k + 1] = {x, y, x + eW, y + rowH}; x += eW;
-        r.chip[k] = {x, y, x + cW, y + rowH}; x += cW + gap;
+        r.edit[k + 1] = {x, ey, x + eW, ey + rowH}; x += eW;
+        r.chip[k] = {x, ey, x + cW, ey + rowH}; x += cW + gap;
     }
-    for (int k = 0; k < 3; k++) { r.btn[k] = {x, y, x + bW, y + rowH}; x += bW + gap; }
+    for (int k = 0; k < 3; k++) { r.btn[k] = {x, y, x + bW, y + btnH}; x += bW + gap; }
     return r;
 }
 
