@@ -87,7 +87,7 @@ static PanelRects Layout() {
     int rowH = S(36), btnH = S(48), gap = S(4), m = S(8), eW = S(44), cW = S(26), bW = S(84);
     int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
-    r.card = {S(16), top + S(16), W - S(16), y - S(12)};  // 主卡片（外側留白給光暈）
+    r.card = {S(16), top + S(16), W - S(16), y - S(20)};  // 主卡片（外側留白給光暈）
     r.digits = r.card;
     int rowW = 3 * (eW + cW + gap) + 3 * (bW + gap) - gap;
     int x = (W - rowW) / 2; if (x < m) x = m;  // 控制列置中；名稱改在上方下拉選單編輯
@@ -373,28 +373,65 @@ static void Paint() {
     EndPaint(A.hwnd, &ps);
 }
 
-static COLORREF BtnColor(int id) {
-    if (id == ID_ADD || id == ID_DEL) return RGB(30, 90, 180);
-    if (id == ID_FG || id == ID_BG) return RGB(110, 60, 160);
-    if (id == ID_MUTE || id == ID_FULL) return RGB(150, 90, 20);
-    if (id == ID_SAVE) return RGB(0, 120, 120);
+// 按鈕風格：圓角、半透明填色＋細邊框，與主卡片同一套配色；不同用途以不同強調色區分
+enum BtnRole { R_NEUTRAL, R_BLUE_SOFT, R_AMBER_SOFT, R_AMBER_SOLID, R_BLUE_SOLID, R_GHOST };
+static BtnRole RoleOf(int id) {
+    if (id == ID_ADD || id == ID_DEL) return R_BLUE_SOFT;
+    if (id == ID_SAVE) return R_AMBER_SOFT;
+    if (id == ID_FG || id == ID_BG || id == ID_MUTE || id == ID_FULL) return R_NEUTRAL;
     int k = (id - ID_CTR_BASE) % 10;
-    if (k == K_START) return RGB(30, 130, 60);
-    if (k == K_PAUSE) return RGB(170, 115, 0);
-    return RGB(170, 40, 40);
+    if (k == K_START) return R_AMBER_SOLID;
+    if (k == K_PAUSE) return R_BLUE_SOLID;
+    return R_GHOST;
 }
 static void DrawBtn(const DRAWITEMSTRUCT* d) {
-    COLORREF c = BtnColor((int)d->CtlID);
-    if (d->itemState & ODS_SELECTED) c = RGB(GetRValue(c) / 2, GetGValue(c) / 2, GetBValue(c) / 2);
-    HBRUSH b = CreateSolidBrush(c);
-    FillRect(d->hDC, &d->rcItem, b); DeleteObject(b);
+    BtnRole role = RoleOf((int)d->CtlID);
+    RECT wr; GetWindowRect(d->hwndItem, &wr);
+    POINT tl = {wr.left, wr.top}; ScreenToClient(A.hwnd, &tl);
+    COLORREF parent = tl.y < ToolbarH() ? Mix(A.cfg.bg, RGB(0, 0, 0), 30) : A.cfg.bg;  // 圓角外側填父層底色
+    int w = d->rcItem.right - d->rcItem.left, h = d->rcItem.bottom - d->rcItem.top;
     wchar_t t[32]; GetWindowTextW(d->hwndItem, t, 32);
-    SetBkMode(d->hDC, TRANSPARENT); SetTextColor(d->hDC, RGB(255, 255, 255));
-    HGDIOBJ o = SelectObject(d->hDC, A.ui);
-    RECT r = d->rcItem;
-    DrawTextW(d->hDC, t, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(d->hDC, o);
-    if (d->itemState & ODS_FOCUS) { InflateRect(&r, -3, -3); DrawFocusRect(d->hDC, &r); }
+    bool down = (d->itemState & ODS_SELECTED) != 0, focus = (d->itemState & ODS_FOCUS) != 0;
+
+    Color fill, border, text;
+    switch (role) {
+    case R_AMBER_SOLID: fill = Col(A.cfg.fg); border = Col(Mix(A.cfg.fg, RGB(255, 255, 255), 30)); text = Col(BestBlackOrWhite(A.cfg.fg)); break;
+    case R_BLUE_SOLID:  fill = Col(kBlue);    border = Col(Mix(kBlue, RGB(255, 255, 255), 30));    text = Col(BestBlackOrWhite(kBlue)); break;
+    case R_BLUE_SOFT:   fill = Col(kBlue, 46); border = Col(kBlue, 150);   text = Col(Mix(kBlue, RGB(255, 255, 255), 35)); break;
+    case R_AMBER_SOFT:  fill = Col(A.cfg.fg, 40); border = Col(A.cfg.fg, 150); text = Col(Mix(A.cfg.fg, RGB(255, 255, 255), 20)); break;
+    case R_GHOST:       fill = Color(0, 0, 0, 0); border = Color(110, 203, 213, 225); text = Col(kText); break;
+    default:            fill = Color(22, 255, 255, 255); border = Color(56, 255, 255, 255); text = Col(kText); break;
+    }
+    HDC mdc = CreateCompatibleDC(d->hDC);
+    HBITMAP bmp = CreateCompatibleBitmap(d->hDC, w, h);
+    HGDIOBJ old = SelectObject(mdc, bmp);
+    {
+        Graphics g(mdc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+        { SolidBrush pb(Col(parent)); g.FillRectangle(&pb, 0, 0, w, h); }
+        RectF r(0.5f, 0.5f, (REAL)w - 1.5f, (REAL)h - 1.5f);
+        GraphicsPath gp; RoundRectPath(gp, r, (REAL)S(10));
+        { SolidBrush fb(fill); g.FillPath(&fb, &gp); }
+        if (down) { SolidBrush ob(Color(70, 0, 0, 0)); g.FillPath(&ob, &gp); }
+        { Pen pen(border, 1.0f); g.DrawPath(&pen, &gp); }
+        if (focus) {
+            RectF fr(r.X + 3, r.Y + 3, r.Width - 6, r.Height - 6);
+            GraphicsPath fp; RoundRectPath(fp, fr, (REAL)S(7));
+            Pen fpn(Color(150, 255, 255, 255), 1.0f); fpn.SetDashStyle(DashStyleDot); g.DrawPath(&fpn, &fp);
+        }
+        FontFamily ff(L"Segoe UI");
+        const FontFamily* fam = ff.GetLastStatus() == Ok ? &ff : FontFamily::GenericSansSerif();
+        Font font(fam, (REAL)S(kUiPx), FontStyleRegular, UnitPixel);
+        StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
+        sf.SetFormatFlags(StringFormatFlagsNoWrap);
+        SolidBrush tb(text);
+        RectF tr(0, down ? 1.0f : 0.0f, (REAL)w, (REAL)h);
+        g.DrawString(t, -1, &font, tr, &sf, &tb);
+        g.Flush();
+    }
+    BitBlt(d->hDC, d->rcItem.left, d->rcItem.top, w, h, mdc, 0, 0, SRCCOPY);
+    SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
 }
 
 // ---------- 系統匣 ----------

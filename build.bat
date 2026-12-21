@@ -16,13 +16,14 @@ if errorlevel 1 goto fail
 :compile
 if not exist build mkdir build
 if not exist build\obj mkdir build\obj
+if not defined OUT set "OUT=build\timer.exe"
 set "CF=/nologo /O2 /MT /W4 /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE"
 if /i "%~1"=="test" goto runtest
 rc /nologo /fo build\obj\app.res src\app.rc
 if errorlevel 1 goto fail
-cl %CF% /Fo:build\obj\ /Fe:build\timer.exe src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
+cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
 if errorlevel 1 goto fail
-echo OK: build\timer.exe
+echo OK: %OUT%
 exit /b 0
 :runtest
 cl %CF% /Fo:build\obj\ /Fe:build\test_core.exe tests\test_core.cpp src\xmlcfg.cpp /link /MACHINE:X64
