@@ -3,7 +3,6 @@
 // 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
 #include <windows.h>
 #include <commdlg.h>
-#include <shellapi.h>
 #include <gdiplus.h>
 #include <cstdio>
 #include <cwchar>
@@ -16,13 +15,11 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "gdiplus.lib")
-#pragma comment(lib, "shell32.lib")
 
 enum {
     ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
-    TIMER_ID = 1, TIMER_SAVED = 2, TIMER_INTRO = 3,
-    WM_TRAY = WM_APP + 1, ID_TRAY_SHOW = 900, ID_TRAY_EXIT = 901
+    TIMER_ID = 1, TIMER_SAVED = 2, TIMER_INTRO = 3
 };
 enum { K_LABEL, K_H, K_M, K_S, K_START, K_PAUSE, K_RESET, K_N };
 static const int kUiPx = 18;  // 介面字型 18px
@@ -436,34 +433,12 @@ static void DrawBtn(const DRAWITEMSTRUCT* d) {
     SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
 }
 
-// ---------- 系統匣 ----------
-static UINT g_wmTaskbar = 0, g_wmShowMe = 0;
-static void TrayAdd() {
-    NOTIFYICONDATAW n = {sizeof n};
-    n.hWnd = A.hwnd; n.uID = 1; n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-    n.uCallbackMessage = WM_TRAY; n.hIcon = A.iconSmall;
-    wcscpy_s(n.szTip, L"倒數計時器");
-    Shell_NotifyIconW(NIM_ADD, &n);
-}
-static void TrayDel() {
-    NOTIFYICONDATAW n = {sizeof n};
-    n.hWnd = A.hwnd; n.uID = 1;
-    Shell_NotifyIconW(NIM_DELETE, &n);
-}
-static void ShowMain() {
-    ShowWindow(A.hwnd, SW_SHOW);
+// ---------- 單一執行個體 ----------
+static UINT g_wmShowMe = 0;
+static void ShowMain() {  // 喚出既有視窗（若被最小化則還原）
     if (IsIconic(A.hwnd)) ShowWindow(A.hwnd, SW_RESTORE);
+    ShowWindow(A.hwnd, SW_SHOW);
     SetForegroundWindow(A.hwnd);
-}
-static void TrayMenu() {
-    HMENU mn = CreatePopupMenu();
-    AppendMenuW(mn, MF_STRING, ID_TRAY_SHOW, L"顯示視窗");
-    AppendMenuW(mn, MF_STRING, ID_TRAY_EXIT, L"結束");
-    POINT pt; GetCursorPos(&pt);
-    SetForegroundWindow(A.hwnd);
-    TrackPopupMenu(mn, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, A.hwnd, nullptr);
-    PostMessageW(A.hwnd, WM_NULL, 0, 0);
-    DestroyMenu(mn);
 }
 
 // ---------- 視窗程序 ----------
@@ -501,7 +476,6 @@ static void Create(HWND h) {
     SetTimer(h, TIMER_ID, 100, nullptr);
     A.introStart = GetTickCount64();
     SetTimer(h, TIMER_INTRO, 33, nullptr);
-    TrayAdd();
 }
 
 static void DefaultTimeEdits(int i) {
@@ -583,8 +557,6 @@ static void OnCommand(int id, int code) {
     }
     if (code != BN_CLICKED) return;
     switch (id) {
-    case ID_TRAY_SHOW: ShowMain(); break;
-    case ID_TRAY_EXIT: SaveAll(); DestroyWindow(A.hwnd); break;
     case ID_SAVE:
         if (SaveAll()) {  // 儲存全部組別的名稱與預設時間、顏色等設定，按鈕短暫顯示「已儲存」
             SetWindowTextW(A.save, L"已儲存");
@@ -640,16 +612,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         MakeFont(); DoLayout();
         return 0;
     }
-    case WM_CLOSE: SaveAll(); ShowWindow(h, SW_HIDE); return 0;  // 關閉視窗＝縮到系統匣繼續計時
-    case WM_TRAY:
-        if (l == WM_RBUTTONUP || l == WM_CONTEXTMENU) TrayMenu();
-        else if (l == WM_LBUTTONDBLCLK || l == WM_LBUTTONUP) ShowMain();
-        return 0;
+    case WM_CLOSE: SaveAll(); DestroyWindow(h); return 0;
     case WM_ENDSESSION: if (w) SaveAll(); return 0;
-    case WM_DESTROY: KillTimer(h, TIMER_ID); TrayDel(); PostQuitMessage(0); return 0;
+    case WM_DESTROY: KillTimer(h, TIMER_ID); PostQuitMessage(0); return 0;
     }
     if (g_wmShowMe && msg == g_wmShowMe) { ShowMain(); return 0; }  // 第二個執行個體要求顯示本視窗
-    if (g_wmTaskbar && msg == g_wmTaskbar) { TrayAdd(); return 0; }  // 檔案總管重啟後重新加入圖示
     return DefWindowProcW(h, msg, w, l);
 }
 
@@ -661,12 +628,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(L"TimerMainWnd", nullptr);
         if (other) PostMessageW(other, g_wmShowMe, 0, 0);
+        MessageBoxW(nullptr, L"倒數計時器已在執行中，不可重複開啟。\n已為你切換到執行中的視窗。", L"提醒",
+                    MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND);
         CloseHandle(mutex);
         return 0;
     }
     GdiplusStartupInput gsi; ULONG_PTR gtok = 0;
     GdiplusStartup(&gtok, &gsi, nullptr);
-    g_wmTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     CheckEnv();
 
     wchar_t exe[MAX_PATH];
