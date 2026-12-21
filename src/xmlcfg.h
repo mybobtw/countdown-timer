@@ -15,15 +15,15 @@ struct Config {
     int x = 0, y = 0, w = 720, h = 560;
     bool fullscreen = false;
     bool mute = false;
-    int count = 1;                       // 1..3
+    int count = 3;                       // 1..3（預設內建 3 組）
     int active = 0;                      // 目前顯示的組別 0..2
     COLORREF fg = RGB(255, 209, 102);   // 暖琥珀黃 #FFD166
     COLORREF bg = RGB(15, 30, 54);      // 深海軍藍 #0F1E36
     CounterCfg c[3];
     Config() {
-        c[0].label = L"計時器 1";
-        c[1].label = L"計時器 2";
-        c[2].label = L"計時器 3";
+        c[0].label = L"5分鐘";  c[0].m = 5;
+        c[1].label = L"10分鐘"; c[1].m = 10;
+        c[2].label = L"15分鐘"; c[2].m = 15;
     }
 };
 

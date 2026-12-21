@@ -7,7 +7,7 @@
   <window x="100" y="100" width="720" height="560" fullscreen="0"/>
   <display foreground="#FFD166" background="#0F1E36"/>
   <sound mute="0"/>
-  <counters count="1" active="1">
+  <counters count="3" active="1">
     <counter index="1" hours="0" minutes="5" seconds="0">計時器 1</counter>
     ...
   </counters>
@@ -21,7 +21,7 @@
 | `window@fullscreen` | 全螢幕（儲存的 x,y,width,height 為還原後的視窗） | 0/1 |
 | `display@foreground/background` | 數字色／底色（`#RRGGBB`） | |
 | `sound@mute` | 靜音 | 0/1 |
-| `counters@count` | 啟用組數 | 1–3 |
+| `counters@count` | 啟用組數（預設 3） | 1–3 |
 | `counters@active` | 目前顯示的組別（1 起算） | 1–3 |
 | `counter@index` | 組別 | 1–3 |
 | `counter@hours/minutes/seconds` | 預設倒數時間 | 0–99 / 0–59 / 0–59 |

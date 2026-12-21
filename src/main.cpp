@@ -45,6 +45,8 @@ struct App {
     const wchar_t* mono = L"Consolas";
 } A;
 
+static const int kPresetMin[3] = {5, 10, 15};  // 內建三組：5／10／15 分鐘
+static std::wstring PresetLabel(int i) { return std::to_wstring(kPresetMin[i]) + L"分鐘"; }
 static bool g_full = false;
 static WINDOWPLACEMENT g_prev = {sizeof g_prev};
 static void SetFullscreen(bool on);
@@ -109,7 +111,7 @@ static void DoLayout() {
     int W, H; ClientSize(W, H);
     int m = S(8), bh = S(38), y1 = S(8), y2 = S(54);
     // 第一列：[組別下拉選單][新增][移除]；第二列：[數字色][背景色][靜音][全螢幕]
-    int bw1 = S(88), selW = W - m * 5 - bw1 * 3;
+    int bw1 = S(88), selW = S(260);  // 下拉選單固定寬度，後面接新增／移除／儲存
     RECT rs = {m, y1, m + selW, y1 + S(260)};  // 高度含下拉清單
     Place(A.sel, rs);
     Place(A.gb[0], RECT{m * 2 + selW, y1, m * 2 + selW + bw1, y1 + bh});
@@ -189,7 +191,7 @@ static void MakeUnique(int i) {  // 名稱不可空白、不可重複，重複�
     std::wstring s = Label(i);
     size_t b = s.find_first_not_of(L" \t"), e = s.find_last_not_of(L" \t");
     s = b == std::wstring::npos ? L"" : s.substr(b, e - b + 1);
-    if (s.empty()) s = L"計時器 " + std::to_wstring(i + 1);
+    if (s.empty()) s = PresetLabel(i);
     std::wstring base = s;
     for (int n = 2; LabelUsed(s, i) && n < 100; n++) s = base + L" (" + std::to_wstring(n) + L")";
     if (s != Label(i)) SetWindowTextW(A.ctl[i][K_LABEL], s.c_str());
@@ -504,22 +506,19 @@ static void Create(HWND h) {
 
 static void DefaultTimeEdits(int i) {
     A.busy = true;
-    SetNum(i, K_H, 0); SetNum(i, K_M, 5); SetNum(i, K_S, 0);
+    SetNum(i, K_H, 0); SetNum(i, K_M, kPresetMin[i]); SetNum(i, K_S, 0);
     A.busy = false;
     ReadTime(i); CtrReset(A.st[i]);
 }
 static void AddCounter() {
     if (A.cfg.count >= 3) return;
     int n = A.cfg.count;
-    std::wstring lab;
-    for (int k = 1; k <= 3; k++) {  // 取第一個未被使用的預設名稱
-        lab = L"計時器 " + std::to_wstring(k);
-        if (!LabelUsed(lab, -1)) break;
-    }
+    std::wstring lab = PresetLabel(n);  // 依組別取內建名稱，重複時由 MakeUnique 補 (2)
     A.busy = true; SetWindowTextW(A.ctl[n][K_LABEL], lab.c_str()); A.busy = false;
     A.st[n] = CounterState();
     DefaultTimeEdits(n);
     A.cfg.count++;
+    MakeUnique(n);
     A.cfg.active = n;
     RefreshCombo(true); DoLayout();
 }
@@ -534,7 +533,7 @@ static void RemoveCurrent() {
         for (int e = K_H; e <= K_S; e++) { wchar_t b[8] = {}; GetWindowTextW(A.ctl[k + 1][e], b, 8); SetWindowTextW(A.ctl[k][e], b); }
         A.st[k] = A.st[k + 1];
     }
-    std::wstring dflt = L"計時器 " + std::to_wstring(n);
+    std::wstring dflt = PresetLabel(n - 1);
     SetWindowTextW(A.ctl[n - 1][K_LABEL], dflt.c_str());
     A.busy = false;
     A.st[n - 1] = CounterState();

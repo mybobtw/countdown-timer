@@ -22,6 +22,8 @@ int main() {
     CHECK(b.count == 3 && b.active == 2 && b.mute && b.fullscreen && b.hasPos && b.x == -10 && b.w == 800);
     CHECK(b.fg == RGB(255, 255, 255) && b.bg == RGB(15, 30, 54));
     CHECK(b.c[1].h == 2 && b.c[1].m == 30 && b.c[1].s == 15);
+    // 預設內建三組：5／10／15 分鐘
+    { Config n; CHECK(n.count == 3 && n.c[0].m == 5 && n.c[1].m == 10 && n.c[2].m == 15 && n.c[2].label == L"15分鐘"); }
     // 無位置時不寫 x/y，重新讀取仍為 hasPos=false
     { Config n; std::string nx = ConfigToXml(n); Config r; CHECK(XmlToConfig(nx, r) && !r.hasPos); }
     // 損毀 / 非法

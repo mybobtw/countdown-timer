@@ -223,7 +223,7 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
     }
     g.mute = GetInt(Child(root, "sound"), "mute", 0, 0, 1) != 0;
     if (const Node* cs = Child(root, "counters")) {
-        g.count = GetInt(cs, "count", 1, 1, 3);
+        g.count = GetInt(cs, "count", g.count, 1, 3);
         g.active = GetInt(cs, "active", 1, 1, 3) - 1;
         if (g.active >= g.count) g.active = g.count - 1;
         for (const Node& k : cs->kids) {
