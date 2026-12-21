@@ -15,9 +15,9 @@
 #pragma comment(lib, "comdlg32.lib")
 
 enum {
-    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL,
+    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
-    TIMER_ID = 1
+    TIMER_ID = 1, TIMER_SAVED = 2
 };
 enum { K_LABEL, K_H, K_M, K_S, K_START, K_PAUSE, K_RESET, K_N };
 static const int kUiPx = 18;  // 介面字型 18px
@@ -29,6 +29,7 @@ struct App {
     HWND hwnd = nullptr;
     HWND ctl[3][K_N] = {};
     HWND gb[6] = {};
+    HWND save = nullptr;  // 儲存按鈕
     HWND sel = nullptr;  // 組別下拉選單
     HFONT ui = nullptr;
     int dpi = 96;
@@ -69,7 +70,7 @@ struct PanelRects { RECT digits, edit[4], chip[3], btn[3]; int rowY; };
 static void ClientSize(int& w, int& h) {
     RECT rc; GetClientRect(A.hwnd, &rc); w = rc.right; h = rc.bottom;
 }
-static int ToolbarH() { return S(100); }
+static int ToolbarH() { return g_full ? S(54) : S(100); }  // 全螢幕時只留第一列
 static int Cur() { return A.cfg.active; }
 
 static PanelRects Layout() {
@@ -100,13 +101,17 @@ static void DoLayout() {
     int W, H; ClientSize(W, H);
     int m = S(8), bh = S(38), y1 = S(8), y2 = S(54);
     // 第一列：[組別下拉選單][新增][移除]；第二列：[數字色][背景色][靜音][全螢幕]
-    int bw1 = S(100), selW = W - m * 4 - bw1 * 2;
+    int bw1 = S(88), selW = W - m * 5 - bw1 * 3;
     RECT rs = {m, y1, m + selW, y1 + S(260)};  // 高度含下拉清單
     Place(A.sel, rs);
     Place(A.gb[0], RECT{m * 2 + selW, y1, m * 2 + selW + bw1, y1 + bh});
     Place(A.gb[1], RECT{m * 3 + selW + bw1, y1, m * 3 + selW + bw1 * 2, y1 + bh});
+    Place(A.save, RECT{m * 4 + selW + bw1 * 2, y1, m * 4 + selW + bw1 * 3, y1 + bh});
     int n = 4, bw = (W - m * (n + 1)) / n;
-    for (int k = 0; k < n; k++) Place(A.gb[2 + k], RECT{m + k * (bw + m), y2, m + k * (bw + m) + bw, y2 + bh});
+    for (int k = 0; k < n; k++) {
+        ShowWindow(A.gb[2 + k], g_full ? SW_HIDE : SW_SHOWNA);  // 全螢幕時隱藏：數字色、背景色、靜音、全螢幕
+        Place(A.gb[2 + k], RECT{m + k * (bw + m), y2, m + k * (bw + m) + bw, y2 + bh});
+    }
     PanelRects p = Layout();
     for (int i = 0; i < 3; i++) {
         bool vis = i == Cur() && i < A.cfg.count;  // 一次只顯示選取的一組
@@ -123,6 +128,7 @@ static void MakeFont() {
     A.ui = CreateFontW(-MulDiv(kUiPx, A.dpi, 96), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     for (int k = 0; k < 6; k++) if (A.gb[k]) SendMessageW(A.gb[k], WM_SETFONT, (WPARAM)A.ui, TRUE);
+    if (A.save) SendMessageW(A.save, WM_SETFONT, (WPARAM)A.ui, TRUE);
     if (A.sel) {
         SendMessageW(A.sel, CB_LIMITTEXT, 12, 0);
         SendMessageW(A.sel, WM_SETFONT, (WPARAM)A.ui, TRUE);
@@ -182,7 +188,7 @@ static void MakeUnique(int i) {  // 名稱不可空白、不可重複，重複�
 }
 static void UpdateToggleText() {
     SetWindowTextW(A.gb[4], A.cfg.mute ? L"靜音:開" : L"靜音:關");
-    SetWindowTextW(A.gb[5], g_full ? L"全螢幕:開" : L"全螢幕:關");
+    SetWindowTextW(A.gb[5], g_full ? L"全螢幕:開 (F11)" : L"全螢幕:關 (F11)");
 }
 static void SetFullscreen(bool on) {
     if (on == g_full) return;
@@ -227,7 +233,7 @@ static bool PickColor(COLORREF& c) {
     return true;
 }
 
-static void SaveAll() {
+static bool SaveAll() {
     Config& g = A.cfg;
     WINDOWPLACEMENT wp = {sizeof wp};
     if (g_full) wp = g_prev;  // 全螢幕時儲存還原後的視窗位置
@@ -241,7 +247,7 @@ static void SaveAll() {
         g.c[i].label = Label(i);
         g.c[i].h = ReadEdit(i, K_H, 99); g.c[i].m = ReadEdit(i, K_M, 59); g.c[i].s = ReadEdit(i, K_S, 59);
     }
-    SaveConfigFile(A.cfgPath, g);
+    return SaveConfigFile(A.cfgPath, g);
 }
 
 // ---------- 繪製（雙重緩衝）----------
@@ -304,6 +310,7 @@ static COLORREF BtnColor(int id) {
     if (id == ID_ADD || id == ID_DEL) return RGB(30, 90, 180);
     if (id == ID_FG || id == ID_BG) return RGB(110, 60, 160);
     if (id == ID_MUTE || id == ID_FULL) return RGB(150, 90, 20);
+    if (id == ID_SAVE) return RGB(0, 120, 120);
     int k = (id - ID_CTR_BASE) % 10;
     if (k == K_START) return RGB(30, 130, 60);
     if (k == K_PAUSE) return RGB(170, 115, 0);
@@ -329,6 +336,7 @@ static void Create(HWND h) {
     A.dpi = GetDpiForWindow(h);
     for (int k = 0; k < 6; k++)
         A.gb[k] = CreateWindowW(L"BUTTON", kBtnText[k], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)(ID_ADD + k), nullptr, nullptr);
+    A.save = CreateWindowW(L"BUTTON", L"儲存", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SAVE, nullptr, nullptr);
     A.sel = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
     for (int i = 0; i < 3; i++) {
         int base = ID_CTR_BASE + i * 10;
@@ -439,6 +447,12 @@ static void OnCommand(int id, int code) {
     }
     if (code != BN_CLICKED) return;
     switch (id) {
+    case ID_SAVE:
+        if (SaveAll()) {  // 儲存全部組別的名稱與預設時間、顏色等設定，按鈕短暫顯示「已儲存」
+            SetWindowTextW(A.save, L"已儲存");
+            SetTimer(A.hwnd, TIMER_SAVED, 1500, nullptr);
+        } else MessageBoxW(A.hwnd, L"無法寫入 config.xml，請確認資料夾可寫入。", L"儲存失敗", MB_OK | MB_ICONERROR);
+        break;
     case ID_ADD: AddCounter(); break;
     case ID_DEL: RemoveCurrent(); break;
     case ID_FG: { COLORREF c = A.cfg.fg; if (PickColor(c)) TryColors(c, A.cfg.bg, true); break; }
@@ -457,6 +471,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_PAINT: Paint(); return 0;
     case WM_SIZE: DoLayout(); return 0;
     case WM_TIMER: {
+        if (w == TIMER_SAVED) { KillTimer(h, TIMER_SAVED); SetWindowTextW(A.save, L"儲存"); return 0; }
         tick_t now = GetTickCount64();
         for (int i = 0; i < 3; i++) {
             if (CtrTick(A.st[i], now)) {  // 每次歸零只響一次（含背景執行中的組別）
@@ -468,7 +483,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_GETMINMAXINFO: {
-        RECT r = {0, 0, S(620), ToolbarH() + S(220)};
+        RECT r = {0, 0, S(660), S(100) + S(220)};
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, A.dpi);
         MINMAXINFO* mi = (MINMAXINFO*)l;
         mi->ptMinTrackSize.x = r.right - r.left;
