@@ -25,7 +25,11 @@ build.bat test     :: 編譯並執行單元測試（全過 exit code 0）
 ```
 
 ## 文件
-見 [docs/architecture.md](docs/architecture.md)、[docs/config.md](docs/config.md)、[docs/usage.md](docs/usage.md)。
+- [需求規格與實作對照](docs/spec.md)
+- [架構](docs/architecture.md)
+- [config.xml 欄位](docs/config.md)
+- [操作說明](docs/usage.md)
+- [變更紀錄](docs/changelog.md)
 
 ## 版權與授權
 - 作者：嘸用
