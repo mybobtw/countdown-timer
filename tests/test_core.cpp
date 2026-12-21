@@ -20,7 +20,7 @@ int main() {
     CHECK(XmlToConfig(x, b));
     CHECK(b.c[0].label == a.c[0].label);
     CHECK(b.count == 3 && b.active == 2 && b.mute && b.fullscreen && b.hasPos && b.x == -10 && b.w == 800);
-    CHECK(b.fg == RGB(255, 255, 255) && b.bg == RGB(0, 0, 0));
+    CHECK(b.fg == RGB(255, 255, 255) && b.bg == RGB(15, 30, 54));
     CHECK(b.c[1].h == 2 && b.c[1].m == 30 && b.c[1].s == 15);
     // 無位置時不寫 x/y，重新讀取仍為 hasPos=false
     { Config n; std::string nx = ConfigToXml(n); Config r; CHECK(XmlToConfig(nx, r) && !r.hasPos); }
@@ -43,7 +43,7 @@ int main() {
     CHECK(!LoadConfigFile(L"no_such_file.xml", e));
     // 對比度
     CHECK(WcagContrast(RGB(0, 0, 0), RGB(255, 255, 255)) > 20.9);
-    CHECK(WcagContrast(RGB(0, 255, 0), RGB(0, 0, 0)) >= 4.5);
+    CHECK(WcagContrast(RGB(255, 209, 102), RGB(15, 30, 54)) >= 4.5);  // 預設琥珀黃 / 海軍藍
     CHECK(WcagContrast(RGB(40, 40, 40), RGB(0, 0, 0)) < 4.5);
     CHECK(BestBlackOrWhite(RGB(0, 0, 0)) == RGB(255, 255, 255));
     CHECK(BestBlackOrWhite(RGB(250, 250, 250)) == RGB(0, 0, 0));

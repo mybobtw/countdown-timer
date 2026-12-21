@@ -11,7 +11,10 @@
 
 ## 要點
 - 計時：開始時 `endTick = now + remainMs`；每 100ms 檢查，剩餘 = `endTick - now`。歸零 tick 只回傳一次 true，故只響一次。
-- 繪製：`WM_PAINT` 先畫到記憶體 DC 再 `BitBlt`；`WM_ERASEBKGND` 回傳 1。數字字型以 100px 量測字寬，再依可用寬高縮放。
+- 繪製：GDI+（`SmoothingModeAntiAlias`）畫到記憶體 DC 再 `BitBlt`；`WM_ERASEBKGND` 回傳 1。GDI+ 物件皆為區域變數（RAII），啟動／結束時 `GdiplusStartup`／`GdiplusShutdown`。數字字型以 100px 量測字寬，再依可用寬高縮放。
+- 配色：視窗背景 #0F1E36、數字／強調 #FFD166、輔助文字 #CBD5E1、進度條與時分秒標籤 #60A5FA；卡片 16px 圓角、1px ARGB(31,255,255,255) 邊框、微幅漸層、外圍琥珀半透明光暈。數字色與背景色仍可自訂。
+- 載入動畫：啟動後 0.7 秒數字由 0 遞增（`TIMER_INTRO`）。
+- 系統匣：`Shell_NotifyIcon`，關閉視窗（X）＝隱藏並繼續計時；右鍵選單「顯示視窗／結束」，雙擊還原；結束時存檔。
 - 控制項字型：Segoe UI 18px（隨 DPI 換算）。按鈕 owner-draw：新增／移除藍、顏色紫、靜音／全螢幕橘、開始綠、暫停黃、重設紅；時分秒標籤為藍綠。
 - 畫面一次只顯示選取的一組（下拉選單）；三組各自保有輸入框與狀態，非選取者隱藏但持續計時。
 - 設定：關閉視窗時寫入；啟動讀取，失敗則預設值並重建。以暫存檔＋`MoveFileEx` 原子取代。

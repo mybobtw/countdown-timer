@@ -17,8 +17,8 @@ struct Config {
     bool mute = false;
     int count = 1;                       // 1..3
     int active = 0;                      // 目前顯示的組別 0..2
-    COLORREF fg = RGB(0, 255, 0);
-    COLORREF bg = RGB(0, 0, 0);
+    COLORREF fg = RGB(255, 209, 102);   // 暖琥珀黃 #FFD166
+    COLORREF bg = RGB(15, 30, 54);      // 深海軍藍 #0F1E36
     CounterCfg c[3];
     Config() {
         c[0].label = L"計時器 1";

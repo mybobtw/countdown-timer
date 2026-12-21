@@ -3,6 +3,8 @@
 // 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
 #include <windows.h>
 #include <commdlg.h>
+#include <shellapi.h>
+#include <gdiplus.h>
 #include <cstdio>
 #include <cwchar>
 #include <string>
@@ -13,11 +15,14 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "shell32.lib")
 
 enum {
     ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
-    TIMER_ID = 1, TIMER_SAVED = 2
+    TIMER_ID = 1, TIMER_SAVED = 2, TIMER_INTRO = 3,
+    WM_TRAY = WM_APP + 1, ID_TRAY_SHOW = 900, ID_TRAY_EXIT = 901
 };
 enum { K_LABEL, K_H, K_M, K_S, K_START, K_PAUSE, K_RESET, K_N };
 static const int kUiPx = 18;  // 介面字型 18px
@@ -29,6 +34,8 @@ struct App {
     HWND hwnd = nullptr;
     HWND ctl[3][K_N] = {};
     HWND gb[6] = {};
+    ULONGLONG introStart = 0;  // 載入時數字遞增動畫起點
+    HICON iconSmall = nullptr;
     HWND save = nullptr;  // 儲存按鈕
     HWND sel = nullptr;  // 組別下拉選單
     HFONT ui = nullptr;
@@ -65,7 +72,7 @@ static void CheckEnv() {
 }
 
 // ---------- 版面 ----------
-struct PanelRects { RECT digits, edit[4], chip[3], btn[3]; int rowY; };
+struct PanelRects { RECT card, digits, edit[4], chip[3], btn[3]; int rowY; };
 
 static void ClientSize(int& w, int& h) {
     RECT rc; GetClientRect(A.hwnd, &rc); w = rc.right; h = rc.bottom;
@@ -80,7 +87,8 @@ static PanelRects Layout() {
     int rowH = S(36), btnH = S(48), gap = S(4), m = S(8), eW = S(44), cW = S(26), bW = S(84);
     int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
-    r.digits = {m, top + S(4), W - m, y - S(4)};
+    r.card = {S(16), top + S(16), W - S(16), y - S(12)};  // 主卡片（外側留白給光暈）
+    r.digits = r.card;
     int rowW = 3 * (eW + cW + gap) + 3 * (bW + gap) - gap;
     int x = (W - rowW) / 2; if (x < m) x = m;  // 控制列置中；名稱改在上方下拉選單編輯
     r.edit[0] = {0, 0, 0, 0};
@@ -250,58 +258,117 @@ static bool SaveAll() {
     return SaveConfigFile(A.cfgPath, g);
 }
 
-// ---------- 繪製（雙重緩衝）----------
+// ---------- 繪製（GDI+ 抗鋸齒 + 雙重緩衝）----------
+using namespace Gdiplus;
+static Color Col(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
+static COLORREF Mix(COLORREF a, COLORREF b, int pct) {  // a 與 b 依 pct% 混合
+    return RGB(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * pct / 100, GetGValue(a) + (GetGValue(b) - GetGValue(a)) * pct / 100,
+               GetBValue(a) + (GetBValue(b) - GetBValue(a)) * pct / 100);
+}
+static void RoundRectPath(GraphicsPath& p, RectF r, REAL rad) {
+    REAL d = rad * 2;
+    p.AddArc(r.X, r.Y, d, d, 180, 90);
+    p.AddArc(r.GetRight() - d, r.Y, d, d, 270, 90);
+    p.AddArc(r.GetRight() - d, r.GetBottom() - d, d, d, 0, 90);
+    p.AddArc(r.X, r.GetBottom() - d, d, d, 90, 90);
+    p.CloseFigure();
+}
+static const COLORREF kText = RGB(203, 213, 225);   // 輔助文字 #CBD5E1
+static const COLORREF kBlue = RGB(96, 165, 250);    // 次要色 #60A5FA
+
 static void Paint() {
     PAINTSTRUCT ps; HDC dc = BeginPaint(A.hwnd, &ps);
     int W, H; ClientSize(W, H);
     HDC m = CreateCompatibleDC(dc);
     HBITMAP bmp = CreateCompatibleBitmap(dc, W, H);
     HGDIOBJ oldBmp = SelectObject(m, bmp);
+    {   // GDI+ 物件皆為區域變數，離開區塊時自動釋放
+        Graphics g(m);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+        { SolidBrush b(Col(A.cfg.bg)); g.FillRectangle(&b, 0, 0, W, H); }
+        { SolidBrush b(Col(Mix(A.cfg.bg, RGB(0, 0, 0), 30))); g.FillRectangle(&b, 0, 0, W, ToolbarH()); }
 
-    HBRUSH bgB = CreateSolidBrush(A.cfg.bg), tbB = CreateSolidBrush(RGB(40, 44, 56));
-    RECT all = {0, 0, W, H}, tb = {0, 0, W, ToolbarH()};
-    FillRect(m, &all, bgB);
-    FillRect(m, &tb, tbB);
-    SetBkMode(m, TRANSPARENT);
-
-    tick_t now = GetTickCount64();
-    HBRUSH chipB = CreateSolidBrush(RGB(0, 110, 150)), sepB = CreateSolidBrush(RGB(110, 110, 110));
-    {
-        int i = Cur();
         PanelRects p = Layout();
-        tick_t t = CtrDisplaySec(A.st[i], now);
-        wchar_t txt[16];
-        swprintf_s(txt, L"%02d:%02d:%02d", (int)(t / 3600 > 99 ? 99 : t / 3600), (int)(t / 60 % 60), (int)(t % 60));
-        int aw = p.digits.right - p.digits.left, ah = p.digits.bottom - p.digits.top;
-        if (aw > 0 && ah > 0) {
-            // 以 100px 量測字寬，依可用寬高等比例縮放
-            HFONT f0 = CreateFontW(-100, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, A.mono);
-            HGDIOBJ o0 = SelectObject(m, f0);
-            SIZE sz; GetTextExtentPoint32W(m, txt, 8, &sz);
-            SelectObject(m, o0); DeleteObject(f0);
-            int fh = (int)(sz.cx > 0 ? (double)aw * 100.0 / sz.cx : ah);
-            if (fh > ah) fh = ah;
-            fh = fh * 92 / 100;
-            if (fh < 8) fh = 8;
-            HFONT f = CreateFontW(-fh, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, A.mono);
-            HGDIOBJ o = SelectObject(m, f);
-            SetTextColor(m, A.cfg.fg);
-            DrawTextW(m, txt, -1, &p.digits, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(m, o); DeleteObject(f);
+        int i = Cur();
+        tick_t now = GetTickCount64();
+        RectF card((REAL)p.card.left, (REAL)p.card.top, (REAL)(p.card.right - p.card.left), (REAL)(p.card.bottom - p.card.top));
+        REAL rad = (REAL)S(16);
+        if (card.Width > 40 && card.Height > 40) {
+            for (int k = 10; k >= 1; k--) {  // 琥珀黃半透明柔光
+                GraphicsPath gp; RectF r = card; REAL e = (REAL)k * S(2) * 0.8f;
+                r.X -= e; r.Y -= e; r.Width += 2 * e; r.Height += 2 * e;
+                RoundRectPath(gp, r, rad + e);
+                Pen pen(Col(A.cfg.fg, 4 + (11 - k) * 2), (REAL)S(2));
+                g.DrawPath(&pen, &gp);
+            }
+            GraphicsPath cp; RoundRectPath(cp, card, rad);
+            { LinearGradientBrush lg(card, Col(Mix(A.cfg.bg, RGB(255, 255, 255), 9)), Col(Mix(A.cfg.bg, RGB(255, 255, 255), 2)), LinearGradientModeVertical);
+              g.FillPath(&lg, &cp); }
+            { Pen border(Color(31, 255, 255, 255), 1.0f); g.DrawPath(&border, &cp); }
+
+            FontFamily ui(L"Segoe UI");
+            FontFamily mono(A.mono);
+            const FontFamily* mf = mono.GetLastStatus() == Ok ? &mono : FontFamily::GenericMonospace();
+            const FontFamily* uf = ui.GetLastStatus() == Ok ? &ui : FontFamily::GenericSansSerif();
+            REAL pad = (REAL)S(18), th = (REAL)S(26);
+            Font fsm(uf, (REAL)S(18), FontStyleRegular, UnitPixel);
+            SolidBrush tb(Col(kText)), ab(Col(A.cfg.fg));
+            std::wstring lab = Label(i);
+            { StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
+              g.DrawString(lab.c_str(), -1, &fsm, RectF(card.X + pad, card.Y + pad, card.Width * 0.55f - pad, th), &sf, &tb); }
+            const CounterState& cs = A.st[i];
+            const wchar_t* status = cs.running ? L"RUNNING" : (cs.paused ? L"PAUSED" : (cs.remainMs == 0 && cs.setMs > 0 ? L"TIME UP" : L"READY"));
+            { StringFormat sf; sf.SetAlignment(StringAlignmentFar);
+              g.DrawString(status, -1, &fsm, RectF(card.X + card.Width * 0.5f, card.Y + pad, card.Width * 0.5f - pad, th), &sf, &ab); }
+
+            // 中央大字：等寬字型，依可用範圍等比例縮放
+            tick_t t = CtrDisplaySec(cs, now);
+            if (A.introStart) {  // 載入動畫：數字由 0 遞增
+                double u = (double)(now - A.introStart) / 700.0;
+                if (u < 1.0) { double e = 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u); t = (tick_t)(t * e); }
+            }
+            wchar_t txt[16];
+            swprintf_s(txt, L"%02d:%02d:%02d", (int)(t / 3600 > 99 ? 99 : t / 3600), (int)(t / 60 % 60), (int)(t % 60));
+            REAL dx = card.X + pad, dy = card.Y + pad + th + S(4), dw = card.Width - 2 * pad, dh = card.Height - 2 * pad - th - S(4) - S(18);
+            if (dw > 10 && dh > 10) {
+                StringFormat tf(StringFormat::GenericTypographic());
+                tf.SetFormatFlags(tf.GetFormatFlags() | StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
+                Font f100(mf, 100.0f, FontStyleBold, UnitPixel);
+                RectF box; g.MeasureString(txt, -1, &f100, PointF(0, 0), &tf, &box);
+                REAL sc = box.Width > 0 ? dw / box.Width : 1.0f;
+                REAL sh = box.Height > 0 ? dh / box.Height : 1.0f;
+                REAL px = 100.0f * (sc < sh ? sc : sh) * 0.92f;
+                if (px < 8) px = 8;
+                Font fd(mf, px, FontStyleBold, UnitPixel);
+                RectF b2; g.MeasureString(txt, -1, &fd, PointF(0, 0), &tf, &b2);
+                g.DrawString(txt, -1, &fd, PointF(dx + (dw - b2.Width) / 2, dy + (dh - b2.Height) / 2), &tf, &ab);
+            }
+            // 進度條（次要青藍色）
+            REAL bh = (REAL)S(6), bx = card.X + pad, bw = card.Width - 2 * pad, by = card.GetBottom() - pad - bh + S(2);
+            if (cs.setMs > 0 && bw > 10) {
+                double frac = (double)CtrRemaining(cs, now) / (double)cs.setMs;
+                if (frac < 0) frac = 0; if (frac > 1) frac = 1;
+                GraphicsPath tr; RoundRectPath(tr, RectF(bx, by, bw, bh), bh / 2);
+                SolidBrush trb(Color(40, 255, 255, 255)); g.FillPath(&trb, &tr);
+                REAL fw = (REAL)(bw * frac);
+                if (fw >= bh) { GraphicsPath fp; RoundRectPath(fp, RectF(bx, by, fw, bh), bh / 2); SolidBrush fb(Col(kBlue)); g.FillPath(&fb, &fp); }
+            }
+            A.shown[i] = CtrDisplaySec(cs, now);
+
+            // 「時 分 秒」標籤
+            static const wchar_t* u[3] = {L"時", L"分", L"秒"};
+            SolidBrush chipB(Col(kBlue)), chipT(Col(RGB(15, 30, 54)));
+            StringFormat cf; cf.SetAlignment(StringAlignmentCenter); cf.SetLineAlignment(StringAlignmentCenter);
+            for (int k = 0; k < 3; k++) {
+                RectF r((REAL)p.chip[k].left, (REAL)p.chip[k].top, (REAL)(p.chip[k].right - p.chip[k].left), (REAL)(p.chip[k].bottom - p.chip[k].top));
+                g.FillRectangle(&chipB, r);
+                g.DrawString(u[k], -1, &fsm, r, &cf, &chipT);
+            }
         }
-        // 「時 分 秒」標籤：固定藍綠底白字，與按鈕/數字區分
-        HGDIOBJ ou = SelectObject(m, A.ui);
-        SetTextColor(m, RGB(255, 255, 255));
-        static const wchar_t* u[3] = {L"時", L"分", L"秒"};
-        for (int k = 0; k < 3; k++) {
-            FillRect(m, &p.chip[k], chipB);
-            DrawTextW(m, u[k], -1, &p.chip[k], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        }
-        SelectObject(m, ou);
-        A.shown[i] = t;
+        g.Flush();
     }
     BitBlt(dc, 0, 0, W, H, m, 0, 0, SRCCOPY);
-    DeleteObject(bgB); DeleteObject(tbB); DeleteObject(chipB); DeleteObject(sepB);
     SelectObject(m, oldBmp); DeleteObject(bmp); DeleteDC(m);
     EndPaint(A.hwnd, &ps);
 }
@@ -328,6 +395,36 @@ static void DrawBtn(const DRAWITEMSTRUCT* d) {
     DrawTextW(d->hDC, t, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(d->hDC, o);
     if (d->itemState & ODS_FOCUS) { InflateRect(&r, -3, -3); DrawFocusRect(d->hDC, &r); }
+}
+
+// ---------- 系統匣 ----------
+static UINT g_wmTaskbar = 0;
+static void TrayAdd() {
+    NOTIFYICONDATAW n = {sizeof n};
+    n.hWnd = A.hwnd; n.uID = 1; n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    n.uCallbackMessage = WM_TRAY; n.hIcon = A.iconSmall;
+    wcscpy_s(n.szTip, L"倒數計時器");
+    Shell_NotifyIconW(NIM_ADD, &n);
+}
+static void TrayDel() {
+    NOTIFYICONDATAW n = {sizeof n};
+    n.hWnd = A.hwnd; n.uID = 1;
+    Shell_NotifyIconW(NIM_DELETE, &n);
+}
+static void ShowMain() {
+    ShowWindow(A.hwnd, SW_SHOW);
+    if (IsIconic(A.hwnd)) ShowWindow(A.hwnd, SW_RESTORE);
+    SetForegroundWindow(A.hwnd);
+}
+static void TrayMenu() {
+    HMENU mn = CreatePopupMenu();
+    AppendMenuW(mn, MF_STRING, ID_TRAY_SHOW, L"顯示視窗");
+    AppendMenuW(mn, MF_STRING, ID_TRAY_EXIT, L"結束");
+    POINT pt; GetCursorPos(&pt);
+    SetForegroundWindow(A.hwnd);
+    TrackPopupMenu(mn, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, A.hwnd, nullptr);
+    PostMessageW(A.hwnd, WM_NULL, 0, 0);
+    DestroyMenu(mn);
 }
 
 // ---------- 視窗程序 ----------
@@ -363,6 +460,9 @@ static void Create(HWND h) {
     RefreshCombo(true);
     DoLayout();
     SetTimer(h, TIMER_ID, 100, nullptr);
+    A.introStart = GetTickCount64();
+    SetTimer(h, TIMER_INTRO, 33, nullptr);
+    TrayAdd();
 }
 
 static void DefaultTimeEdits(int i) {
@@ -447,6 +547,8 @@ static void OnCommand(int id, int code) {
     }
     if (code != BN_CLICKED) return;
     switch (id) {
+    case ID_TRAY_SHOW: ShowMain(); break;
+    case ID_TRAY_EXIT: SaveAll(); DestroyWindow(A.hwnd); break;
     case ID_SAVE:
         if (SaveAll()) {  // 儲存全部組別的名稱與預設時間、顏色等設定，按鈕短暫顯示「已儲存」
             SetWindowTextW(A.save, L"已儲存");
@@ -471,6 +573,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_PAINT: Paint(); return 0;
     case WM_SIZE: DoLayout(); return 0;
     case WM_TIMER: {
+        if (w == TIMER_INTRO) {  // 載入動畫（約 0.7 秒）
+            InvalidateRect(h, nullptr, FALSE);
+            if (GetTickCount64() - A.introStart >= 700) { KillTimer(h, TIMER_INTRO); A.introStart = 0; }
+            return 0;
+        }
         if (w == TIMER_SAVED) { KillTimer(h, TIMER_SAVED); SetWindowTextW(A.save, L"儲存"); return 0; }
         tick_t now = GetTickCount64();
         for (int i = 0; i < 3; i++) {
@@ -497,14 +604,23 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         MakeFont(); DoLayout();
         return 0;
     }
-    case WM_CLOSE: SaveAll(); DestroyWindow(h); return 0;
-    case WM_DESTROY: KillTimer(h, TIMER_ID); PostQuitMessage(0); return 0;
+    case WM_CLOSE: SaveAll(); ShowWindow(h, SW_HIDE); return 0;  // 關閉視窗＝縮到系統匣繼續計時
+    case WM_TRAY:
+        if (l == WM_RBUTTONUP || l == WM_CONTEXTMENU) TrayMenu();
+        else if (l == WM_LBUTTONDBLCLK || l == WM_LBUTTONUP) ShowMain();
+        return 0;
+    case WM_ENDSESSION: if (w) SaveAll(); return 0;
+    case WM_DESTROY: KillTimer(h, TIMER_ID); TrayDel(); PostQuitMessage(0); return 0;
     }
+    if (g_wmTaskbar && msg == g_wmTaskbar) { TrayAdd(); return 0; }  // 檔案總管重啟後重新加入圖示
     return DefWindowProcW(h, msg, w, l);
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    GdiplusStartupInput gsi; ULONG_PTR gtok = 0;
+    GdiplusStartup(&gtok, &gsi, nullptr);
+    g_wmTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     CheckEnv();
 
     wchar_t exe[MAX_PATH];
@@ -528,9 +644,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         RECT r = {A.cfg.x, A.cfg.y, A.cfg.x + A.cfg.w, A.cfg.y + A.cfg.h};
         if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) { x = A.cfg.x; y = A.cfg.y; }
     }
+    A.iconSmall = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     HWND h = CreateWindowExW(0, wc.lpszClassName, L"倒數計時器", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, hgt, nullptr, nullptr, inst, nullptr);
-    if (!h) return 1;
-    SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
+    if (!h) { GdiplusShutdown(gtok); return 1; }
+    SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)A.iconSmall);
     ShowWindow(h, show);
     UpdateWindow(h);
     if (A.cfg.fullscreen) SetFullscreen(true);
@@ -540,5 +657,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             SetFullscreen(m.wParam == VK_F11 ? !g_full : false);
             continue;
         } TranslateMessage(&m); DispatchMessageW(&m); }
+    GdiplusShutdown(gtok);
     return (int)m.wParam;
 }

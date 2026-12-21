@@ -5,7 +5,7 @@
 ```xml
 <config version="1">
   <window x="100" y="100" width="720" height="560" fullscreen="0"/>
-  <display foreground="#00FF00" background="#000000"/>
+  <display foreground="#FFD166" background="#0F1E36"/>
   <sound mute="0"/>
   <counters count="1" active="1">
     <counter index="1" hours="0" minutes="5" seconds="0">計時器 1</counter>
