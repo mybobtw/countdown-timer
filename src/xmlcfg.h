@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <string>
 
+static const int kMaxCounters = 4;  // 內建／最多同時 4 組：2、5、10、15 分鐘
+
 struct CounterCfg {
     std::wstring label;
     int h = 0, m = 5, s = 0;
@@ -15,15 +17,16 @@ struct Config {
     int x = 0, y = 0, w = 720, h = 560;
     bool fullscreen = false;
     bool mute = false;
-    int count = 3;                       // 1..3（預設內建 3 組）
-    int active = 0;                      // 目前顯示的組別 0..2
+    int count = 4;                       // 1..4（預設內建 4 組）
+    int active = 0;                      // 目前顯示的組別 0..3
     COLORREF fg = RGB(255, 209, 102);   // 暖琥珀黃 #FFD166
     COLORREF bg = RGB(15, 30, 54);      // 深海軍藍 #0F1E36
-    CounterCfg c[3];
+    CounterCfg c[kMaxCounters];
     Config() {
-        c[0].label = L"5分鐘";  c[0].m = 5;
-        c[1].label = L"10分鐘"; c[1].m = 10;
-        c[2].label = L"15分鐘"; c[2].m = 15;
+        c[0].label = L"2分鐘";  c[0].m = 2;
+        c[1].label = L"5分鐘";  c[1].m = 5;
+        c[2].label = L"10分鐘"; c[2].m = 10;
+        c[3].label = L"15分鐘"; c[3].m = 15;
     }
 };
 

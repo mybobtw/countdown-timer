@@ -26,10 +26,10 @@ static const int kUiPx = 18;  // 介面字型 18px
 
 struct App {
     Config cfg;
-    CounterState st[3];
-    tick_t shown[3] = {~0ULL, ~0ULL, ~0ULL};
+    CounterState st[kMaxCounters];
+    tick_t shown[kMaxCounters] = {~0ULL, ~0ULL, ~0ULL, ~0ULL};
     HWND hwnd = nullptr;
-    HWND ctl[3][K_N] = {};
+    HWND ctl[kMaxCounters][K_N] = {};
     HWND gb[6] = {};
     ULONGLONG introStart = 0;  // 載入時數字遞增動畫起點
     HICON iconSmall = nullptr;
@@ -42,7 +42,7 @@ struct App {
     const wchar_t* mono = L"Consolas";
 } A;
 
-static const int kPresetMin[3] = {5, 10, 15};  // 內建三組：5／10／15 分鐘
+static const int kPresetMin[kMaxCounters] = {2, 5, 10, 15};  // 內建四組：2／5／10／15 分鐘
 static std::wstring PresetLabel(int i) { return std::to_wstring(kPresetMin[i]) + L"分鐘"; }
 static bool g_full = false;
 static WINDOWPLACEMENT g_prev = {sizeof g_prev};
@@ -120,7 +120,7 @@ static void DoLayout() {
         Place(A.gb[2 + k], RECT{m + k * (bw + m), y2, m + k * (bw + m) + bw, y2 + bh});
     }
     PanelRects p = Layout();
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kMaxCounters; i++) {
         bool vis = i == Cur() && i < A.cfg.count;  // 一次只顯示選取的一組
         for (int k = 0; k < K_N; k++) {
             ShowWindow(A.ctl[i][k], vis && k != K_LABEL ? SW_SHOWNA : SW_HIDE);  // 標籤輸入框隱藏，僅作資料儲存
@@ -142,7 +142,7 @@ static void MakeFont() {
         SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(32));
         SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(32));
     }
-    for (int i = 0; i < 3; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)A.ui, TRUE);
+    for (int i = 0; i < kMaxCounters; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)A.ui, TRUE);
 }
 
 // ---------- 狀態 ----------
@@ -249,7 +249,7 @@ static bool SaveAll() {
         g.w = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
         g.h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kMaxCounters; i++) {
         if (i < g.count) MakeUnique(i);
         g.c[i].label = Label(i);
         g.c[i].h = ReadEdit(i, K_H, 99); g.c[i].m = ReadEdit(i, K_M, 59); g.c[i].s = ReadEdit(i, K_S, 59);
@@ -449,7 +449,7 @@ static void Create(HWND h) {
         A.gb[k] = CreateWindowW(L"BUTTON", kBtnText[k], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)(ID_ADD + k), nullptr, nullptr);
     A.save = CreateWindowW(L"BUTTON", L"儲存", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SAVE, nullptr, nullptr);
     A.sel = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < kMaxCounters; i++) {
         int base = ID_CTR_BASE + i * 10;
         for (int k = 0; k < K_N; k++) {
             HMENU id = (HMENU)(INT_PTR)(base + k);
@@ -469,7 +469,7 @@ static void Create(HWND h) {
     if (A.cfg.active >= A.cfg.count) A.cfg.active = 0;
     MakeFont();
     UpdateToggleText();
-    for (int i = 0; i < 3; i++) { ReadTime(i); CtrReset(A.st[i]); }
+    for (int i = 0; i < kMaxCounters; i++) { ReadTime(i); CtrReset(A.st[i]); }
     A.ready = true;
     RefreshCombo(true);
     DoLayout();
@@ -485,7 +485,7 @@ static void DefaultTimeEdits(int i) {
     ReadTime(i); CtrReset(A.st[i]);
 }
 static void AddCounter() {
-    if (A.cfg.count >= 3) return;
+    if (A.cfg.count >= kMaxCounters) return;
     int n = A.cfg.count;
     std::wstring lab = PresetLabel(n);  // 依組別取內建名稱，重複時由 MakeUnique 補 (2)
     A.busy = true; SetWindowTextW(A.ctl[n][K_LABEL], lab.c_str()); A.busy = false;
@@ -533,7 +533,7 @@ static void OnCommand(int id, int code) {
         }
         return;
     }
-    if (id >= ID_CTR_BASE && id < ID_CTR_BASE + 30) {
+    if (id >= ID_CTR_BASE && id < ID_CTR_BASE + kMaxCounters * 10) {
         int i = (id - ID_CTR_BASE) / 10, k = (id - ID_CTR_BASE) % 10;
         if (k == K_LABEL) {
             if (code == EN_CHANGE && A.ready && !A.busy) RefreshCombo();
@@ -588,7 +588,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
         if (w == TIMER_SAVED) { KillTimer(h, TIMER_SAVED); SetWindowTextW(A.save, L"儲存"); return 0; }
         tick_t now = GetTickCount64();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < kMaxCounters; i++) {
             if (CtrTick(A.st[i], now)) {  // 每次歸零只響一次（含背景執行中的組別）
                 if (!A.cfg.mute) MessageBeep(MB_ICONEXCLAMATION);
                 RefreshCombo();

@@ -12,18 +12,18 @@ int main() {
     // XML 往返與跳脫
     Config a;
     a.c[0].label = L"a<b>&\"'中文";
-    a.count = 3; a.active = 2; a.mute = true; a.fullscreen = true; a.hasPos = true; a.x = -10; a.y = 20; a.w = 800; a.h = 600;
+    a.count = 4; a.active = 3; a.mute = true; a.fullscreen = true; a.hasPos = true; a.x = -10; a.y = 20; a.w = 800; a.h = 600;
     a.fg = RGB(255, 255, 255); a.c[1].h = 2; a.c[1].m = 30; a.c[1].s = 15;
     std::string x = ConfigToXml(a);
     CHECK(x.find("a&lt;b&gt;&amp;&quot;&apos;") != std::string::npos);
     Config b;
     CHECK(XmlToConfig(x, b));
     CHECK(b.c[0].label == a.c[0].label);
-    CHECK(b.count == 3 && b.active == 2 && b.mute && b.fullscreen && b.hasPos && b.x == -10 && b.w == 800);
+    CHECK(b.count == 4 && b.active == 3 && b.mute && b.fullscreen && b.hasPos && b.x == -10 && b.w == 800);
     CHECK(b.fg == RGB(255, 255, 255) && b.bg == RGB(15, 30, 54));
     CHECK(b.c[1].h == 2 && b.c[1].m == 30 && b.c[1].s == 15);
-    // 預設內建三組：5／10／15 分鐘
-    { Config n; CHECK(n.count == 3 && n.c[0].m == 5 && n.c[1].m == 10 && n.c[2].m == 15 && n.c[2].label == L"15分鐘"); }
+    // 預設內建四組：2／5／10／15 分鐘
+    { Config n; CHECK(n.count == 4 && n.c[0].m == 2 && n.c[1].m == 5 && n.c[2].m == 10 && n.c[3].m == 15 && n.c[0].label == L"2分鐘" && n.c[3].label == L"15分鐘"); }
     // 無位置時不寫 x/y，重新讀取仍為 hasPos=false
     { Config n; std::string nx = ConfigToXml(n); Config r; CHECK(XmlToConfig(nx, r) && !r.hasPos); }
     // 損毀 / 非法
@@ -35,11 +35,11 @@ int main() {
     CHECK(!XmlToConfig("<config>&bad;</config>", d));
     CHECK(!XmlToConfig(x + "<x/>", d));
     // 數值夾限與預設
-    CHECK(XmlToConfig("<config version=\"2\"><counters count=\"9\"><counter index=\"1\" minutes=\"99\">T</counter></counters></config>", d));
-    CHECK(d.count == 3 && d.c[0].m == 59 && d.c[0].label == L"T");
-    // 舊版設定檔（version 1，只有 1 組）→ 改用內建三組，其他設定保留
+    CHECK(XmlToConfig("<config version=\"3\"><counters count=\"9\"><counter index=\"1\" minutes=\"99\">T</counter></counters></config>", d));
+    CHECK(d.count == 4 && d.c[0].m == 59 && d.c[0].label == L"T");
+    // 舊版設定檔（version 1，只有 1 組）→ 改用內建四組，其他設定保留
     { Config o; CHECK(XmlToConfig("<config version=\"1\"><display foreground=\"#112233\"/><counters count=\"1\"><counter index=\"1\" minutes=\"7\">X</counter></counters></config>", o));
-      CHECK(o.count == 3 && o.c[0].m == 5 && o.c[1].m == 10 && o.c[2].m == 15 && o.fg == RGB(0x11, 0x22, 0x33)); }
+      CHECK(o.count == 4 && o.c[0].m == 2 && o.c[1].m == 5 && o.c[2].m == 10 && o.c[3].m == 15 && o.fg == RGB(0x11, 0x22, 0x33)); }
     // 檔案往返
     CHECK(SaveConfigFile(L"test_config.tmp.xml", a));
     Config e;
