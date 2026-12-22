@@ -10,10 +10,10 @@ Win32 / GDI 多組倒數計時器，MSVC x64，`/MT` 靜態連結，單一免安
 - 外觀：10 組佈景主題（6 淺 4 深，右上角選單即時切換）、圓角卡片與按鈕；GDI+ 抗鋸齒、雙重緩衝
 - 數字風格：20 組可切換的顯示風格（七段管、點陣、輝光管、翻頁鐘、霓虹燈管等），選定時主畫面一併套用相配主題與面板
 - 單一執行個體：重複啟動會跳出提醒視窗，並切換到既有視窗，不會開第二個
-- 數字（Consolas）與版面隨視窗等比例縮放；雙重緩衝；最小視窗尺寸限制；高 DPI（Per-Monitor V2）
+- 預設風格的數字（Consolas）與版面隨視窗等比例縮放；雙重緩衝；最小視窗尺寸限制；高 DPI（Per-Monitor V2）
 - 自訂數字色／背景色，套用前以 WCAG 檢查對比度 ≥ 4.5:1，不足可一鍵切換黑／白或取消
 - 歸零時只播放一次 `MessageBeep`，可靜音；可全螢幕顯示（按鈕或 F11 切換，Esc 離開）
-- 「儲存」按鈕可隨時寫入設定；全螢幕時隱藏顏色／靜音按鈕。設定存於執行檔同目錄 `config.xml`（UTF-8），損毀或不存在時自動重建預設值
+- 「儲存」按鈕可隨時寫入設定；全螢幕時隱藏工具列第二列。設定存於執行檔同目錄 `config.xml`（UTF-8），損毀或不存在時自動重建預設值
 
 ## 建置
 需 Visual Studio Build Tools（含 C++ x64）。缺少時安裝：
@@ -22,8 +22,10 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--add Microsof
 ```
 ```
 build.bat          :: 產出 build\timer.exe
-build.bat test     :: 編譯並執行單元測試（全過 exit code 0）
+build.bat test     :: 編譯並執行單元測試與繪製測試（全過 exit code 0）
 ```
+
+`timer.exe` 的檔案版本為建置時間 `YYYYMMDD_HHMMSS`。簽章方式見[數位簽章](docs/signing.md)。
 
 ## 文件
 - [需求規格與實作對照](docs/spec.md)

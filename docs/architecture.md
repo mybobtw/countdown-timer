@@ -12,7 +12,8 @@
 | `src/xmlcfg.h/.cpp` | 輕量 XML 產生與解析（含跳脫／反跳脫、UTF-8），無外部 DLL |
 | `tests/test_core.cpp` | 單元測試（XML、對比度、計時、數字風格資料） |
 | `tests/test_digits.cpp` | 數字風格離螢幕繪製測試與 PNG 樣張 |
-| `build.bat` | MSVC 建置，輸出 `build\` |
+| `src/app.rc` | exe 圖示與 VERSIONINFO（版本字串由 `build.bat` 產生的 `build\obj\version.h` 提供） |
+| `build.bat` | MSVC 建置，輸出 `build\`；設定 `SIGN_SHA1` 時簽章，並產生 `timer.exe.sha256` |
 
 ## 要點
 - 計時：開始時 `endTick = now + remainMs`；每 100ms 檢查，剩餘 = `endTick - now`。歸零 tick 只回傳一次 true，故只響一次。
