@@ -20,7 +20,7 @@ int main() {
     CHECK(XmlToConfig(x, b));
     CHECK(b.c[0].label == a.c[0].label);
     CHECK(b.count == 4 && b.active == 3 && b.mute && b.fullscreen && b.hasPos && b.x == -10 && b.w == 800);
-    CHECK(b.fg == RGB(255, 255, 255) && b.bg == RGB(15, 30, 54));
+    CHECK(b.fg == RGB(255, 255, 255) && b.bg == kThemes[0].bg && b.theme == 0);
     CHECK(b.c[1].h == 2 && b.c[1].m == 30 && b.c[1].s == 15);
     // 預設內建四組：2／5／10／15 分鐘
     { Config n; CHECK(n.count == 4 && n.c[0].m == 2 && n.c[1].m == 5 && n.c[2].m == 10 && n.c[3].m == 15 && n.c[0].label == L"2分鐘" && n.c[3].label == L"15分鐘"); }
@@ -80,6 +80,46 @@ int main() {
       CtrToggle(t, 8000); CHECK(t.running && t.endTick == 13000);
       CounterState z; CtrToggle(z, 0); CHECK(!z.running);  // 未設定時間不啟動
     }
+
+    // 佈景主題：查表與預設
+    CHECK(kThemeCount == 10);
+    CHECK(FindTheme(L"清爽辦公（淺）") == 0 && FindTheme(L"暖炭琥珀（深）") == 9);
+    CHECK(FindTheme(L"") == -1 && FindTheme(L"不存在") == -1);
+    for (int i = 0; i < kThemeCount; i++) {
+        const Theme& th = kThemes[i];
+        CHECK(FindTheme(th.name) == i);
+        const Palette pl = MakePalette(i, th.text, th.bg);
+        CHECK(pl.bg == th.bg && pl.card == th.card && pl.accent == th.accent && pl.sub == th.sub && pl.dark == th.dark);
+        CHECK(pl.ok == (th.dark ? HEXRGB(0x4ADE80) : HEXRGB(0x16A34A)));
+        CHECK(pl.warn == (th.dark ? HEXRGB(0xFBBF24) : HEXRGB(0xD97706)));
+        CHECK(pl.danger == (th.dark ? HEXRGB(0xF87171) : HEXRGB(0xDC2626)));
+        // 文字與狀態色文字在卡片、背景上皆需可讀
+        for (COLORREF sf : {pl.bg, pl.card}) {
+            CHECK(WcagContrast(pl.text, sf) >= 4.5 && WcagContrast(pl.sub, sf) >= 4.5);
+            for (COLORREF col : {pl.accent, pl.ok, pl.warn, pl.danger}) CHECK(WcagContrast(Ink(col, sf, pl.text), sf) >= 4.5);
+        }
+        // 設定往返；未自訂顏色時不寫 <display>
+        Config s; s.theme = i; s.fg = th.text; s.bg = th.bg;
+        const std::string sx = ConfigToXml(s);
+        CHECK(sx.find("<display") == std::string::npos);
+        Config r; CHECK(XmlToConfig(sx, r) && r.theme == i && r.fg == th.text && r.bg == th.bg);
+        // 主題上的自訂顏色需保留
+        s.fg = RGB(1, 2, 3);
+        CHECK(XmlToConfig(ConfigToXml(s), r) && r.theme == i && r.fg == RGB(1, 2, 3) && r.bg == th.bg);
+    }
+    CHECK(MakePalette(6, 0, kThemes[6].bg).border == Mix(kThemes[6].card, RGB(255, 255, 255), 10));
+    CHECK(MakePalette(-1, 0, kThemes[0].bg).accent == kThemes[0].accent && MakePalette(99, 0, kThemes[0].bg).accent == kThemes[0].accent);
+    // 自訂背景色：文字色依背景推導
+    { const Palette pl = MakePalette(0, RGB(255, 255, 255), RGB(0, 0, 0)); CHECK(pl.dark && pl.bg == RGB(0, 0, 0) && pl.text == RGB(255, 255, 255)); }
+    // 未知主題名稱：回退預設主題與其顏色
+    { Config r; CHECK(XmlToConfig("<config version=\"3\"><theme name=\"nope\"/><display foreground=\"#112233\"/></config>", r));
+      CHECK(r.theme == 0 && r.fg == kThemes[0].text && r.bg == kThemes[0].bg); }
+    // 舊版設定檔（無 <theme>）：舊預設色改跟隨預設主題
+    { Config r; CHECK(XmlToConfig("<config version=\"3\"><display foreground=\"#FFD166\" background=\"#0F1E36\"/></config>", r));
+      CHECK(r.theme == 0 && r.fg == kThemes[0].text && r.bg == kThemes[0].bg); }
+    // 舊版設定檔的自訂顏色成對保留
+    { Config r; CHECK(XmlToConfig("<config version=\"3\"><display foreground=\"#FFFFFF\" background=\"#0F1E36\"/></config>", r));
+      CHECK(r.fg == RGB(255, 255, 255) && r.bg == RGB(15, 30, 54)); }
 
     printf(fails ? "FAILED: %d\n" : "ALL PASSED\n", fails);
     return fails ? 1 : 0;

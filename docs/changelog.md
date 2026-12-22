@@ -2,6 +2,7 @@
 
 由新到舊。
 
+- 新增「佈景主題」選單（10 組配色，儲存於 `config.xml`）；按鈕與選單改為具懸停／按下／停用狀態的圓角樣式；介面字型改為 14px。
 - `timer.exe` 內嵌版本資源（VERSIONINFO），版本號為建置時間 `YYYYMMDD_HHMMSS`。
 - 發佈版 `timer.exe` 加入數位簽章（自簽憑證）；`build.bat` 支援以 `SIGN_SHA1` 簽章。
 - 空白鍵開始／暫停目前組別。

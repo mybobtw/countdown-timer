@@ -9,6 +9,7 @@
 #include <string>
 #include "timer_core.h"
 #include "contrast.h"
+#include "theme.h"
 #include "xmlcfg.h"
 
 #pragma comment(lib, "user32.lib")
@@ -17,12 +18,13 @@
 #pragma comment(lib, "gdiplus.lib")
 
 enum {
-    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE,
+    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE, ID_THEME,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
     TIMER_ID = 1, TIMER_SAVED = 2, TIMER_INTRO = 3
 };
 enum { K_LABEL, K_H, K_M, K_S, K_START, K_PAUSE, K_RESET, K_N };
-static const int kUiPx = 18;  // 介面字型 18px
+static const int kUiPx = 14;  // 介面基準字型 14px
+static const int kNumPx = 17;  // 時間輸入欄位（等寬粗體）
 
 struct App {
     Config cfg;
@@ -35,7 +37,11 @@ struct App {
     HICON iconSmall = nullptr;
     HWND save = nullptr;  // 儲存按鈕
     HWND sel = nullptr;  // 組別下拉選單
-    HFONT ui = nullptr;
+    HWND themeSel = nullptr;  // 佈景主題下拉選單
+    HWND hover = nullptr;     // 滑鼠目前停留的按鈕／選單
+    HFONT ui = nullptr, num = nullptr;
+    Palette pal = MakePalette(0, kThemes[0].text, kThemes[0].bg);
+    HBRUSH field = nullptr;   // 輸入框與下拉清單底色
     int dpi = 96;
     bool ready = false, busy = false;
     std::wstring cfgPath;
@@ -47,6 +53,7 @@ static std::wstring PresetLabel(int i) { return std::to_wstring(kPresetMin[i]) +
 static bool g_full = false;
 static WINDOWPLACEMENT g_prev = {sizeof g_prev};
 static void SetFullscreen(bool on);
+static void ApplyColors();
 
 static int S(int v) { return MulDiv(v, A.dpi, 96); }
 static const wchar_t* kBtnText[6] = {L"新增", L"移除", L"數字色", L"背景色", L"", L""};
@@ -83,16 +90,16 @@ static PanelRects Layout() {
     int W, H; ClientSize(W, H);
     PanelRects r = {};
     int top = ToolbarH(), ph = H - top;
-    int rowH = S(36), btnH = S(48), gap = S(4), m = S(8), eW = S(44), cW = S(26), bW = S(84);
-    int y = top + ph - btnH - S(6), ey = y + (btnH - rowH) / 2;
+    int rowH = S(36), btnH = S(40), gap = S(8), in = S(4), m = S(8), eW = S(48), cW = S(28), bW = S(80);
+    int y = top + ph - btnH - S(12), ey = y + (btnH - rowH) / 2;
     r.rowY = y;
-    r.card = {S(16), top + S(16), W - S(16), y - S(20)};  // 主卡片（外側留白給光暈）
+    r.card = {S(16), top + S(12), W - S(16), y - S(12)};  // 主卡片
     r.digits = r.card;
-    int rowW = 3 * (eW + cW + gap) + 3 * (bW + gap) - gap;
+    int rowW = 3 * (eW + in + cW + gap) + 3 * (bW + gap) - gap;
     int x = (W - rowW) / 2; if (x < m) x = m;  // 控制列置中；名稱改在上方下拉選單編輯
     r.edit[0] = {0, 0, 0, 0};
     for (int k = 0; k < 3; k++) {
-        r.edit[k + 1] = {x, ey, x + eW, ey + rowH}; x += eW;
+        r.edit[k + 1] = {x, ey, x + eW, ey + rowH}; x += eW + in;
         r.chip[k] = {x, ey, x + cW, ey + rowH}; x += cW + gap;
     }
     for (int k = 0; k < 3; k++) { r.btn[k] = {x, y, x + bW, y + btnH}; x += bW + gap; }
@@ -103,14 +110,36 @@ static void Place(HWND h, const RECT& r) {
     SetWindowPos(h, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+// 右上角：[佈景主題][下拉選單]
+static RECT ThemeSelRect(int W) { return RECT{W - S(8) - S(168), S(10), W - S(8), S(10) + S(340)}; }  // 高度含下拉清單
+static RECT ThemeTitleRect(int W) { RECT s = ThemeSelRect(W); return RECT{s.left - S(76), S(10), s.left, S(44)}; }
+
+// 下拉選單內的文字框縮排置中，避免蓋住圓角外框
+static void PlaceComboEdit(HWND combo) {
+    COMBOBOXINFO ci = {sizeof ci};
+    if (!GetComboBoxInfo(combo, &ci) || !ci.hwndItem || ci.hwndItem == combo) return;
+    RECT rc; GetClientRect(combo, &rc);
+    int eh = S(20), ey = (rc.bottom - eh) / 2;
+    SetWindowPos(ci.hwndItem, nullptr, S(10), ey, rc.right - S(10) - S(28), eh, SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static void EnableBtn(HWND b, bool on) {
+    if (!on && GetFocus() == b) SetFocus(A.hwnd);  // 停用前移走焦點，空白鍵才不會失效
+    EnableWindow(b, on);
+}
+
 static void DoLayout() {
     if (!A.ready) return;
     int W, H; ClientSize(W, H);
-    int m = S(8), bh = S(38), y1 = S(8), y2 = S(54);
-    // 第一列：[組別下拉選單][新增][移除]；第二列：[數字色][背景色][靜音][全螢幕]
-    int bw1 = S(88), selW = S(260);  // 下拉選單固定寬度，後面接新增／移除／儲存
+    int m = S(8), bh = S(34), y1 = S(10), y2 = S(56);
+    // 第一列：[組別下拉選單][新增][移除][儲存]　[佈景主題]；第二列：[數字色][背景色][靜音][全螢幕]
+    int bw1 = S(64), selW = S(170);  // 下拉選單固定寬度，後面接新增／移除／儲存
     RECT rs = {m, y1, m + selW, y1 + S(260)};  // 高度含下拉清單
     Place(A.sel, rs);
+    PlaceComboEdit(A.sel);
+    Place(A.themeSel, ThemeSelRect(W));
+    EnableBtn(A.gb[0], A.cfg.count < kMaxCounters);
+    EnableBtn(A.gb[1], A.cfg.count > 1);
     Place(A.gb[0], RECT{m * 2 + selW, y1, m * 2 + selW + bw1, y1 + bh});
     Place(A.gb[1], RECT{m * 3 + selW + bw1, y1, m * 3 + selW + bw1 * 2, y1 + bh});
     Place(A.save, RECT{m * 4 + selW + bw1 * 2, y1, m * 4 + selW + bw1 * 3, y1 + bh});
@@ -124,7 +153,12 @@ static void DoLayout() {
         bool vis = i == Cur() && i < A.cfg.count;  // 一次只顯示選取的一組
         for (int k = 0; k < K_N; k++) {
             ShowWindow(A.ctl[i][k], vis && k != K_LABEL ? SW_SHOWNA : SW_HIDE);  // 標籤輸入框隱藏，僅作資料儲存
-            if (vis && k != K_LABEL) Place(A.ctl[i][k], k <= K_S ? p.edit[k] : p.btn[k - K_START]);
+            if (!vis || k == K_LABEL) continue;
+            if (k <= K_S) {  // 輸入框縮入外框中央（外框由 Paint 繪製）
+                RECT e = p.edit[k];
+                InflateRect(&e, -S(4), -(e.bottom - e.top - S(22)) / 2);
+                Place(A.ctl[i][k], e);
+            } else Place(A.ctl[i][k], p.btn[k - K_START]);
         }
     }
     InvalidateRect(A.hwnd, nullptr, FALSE);
@@ -134,15 +168,23 @@ static void MakeFont() {
     if (A.ui) DeleteObject(A.ui);
     A.ui = CreateFontW(-MulDiv(kUiPx, A.dpi, 96), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    if (A.num) DeleteObject(A.num);
+    A.num = CreateFontW(-MulDiv(kNumPx, A.dpi, 96), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH, A.mono);
     for (int k = 0; k < 6; k++) if (A.gb[k]) SendMessageW(A.gb[k], WM_SETFONT, (WPARAM)A.ui, TRUE);
     if (A.save) SendMessageW(A.save, WM_SETFONT, (WPARAM)A.ui, TRUE);
     if (A.sel) {
         SendMessageW(A.sel, CB_LIMITTEXT, 12, 0);
         SendMessageW(A.sel, WM_SETFONT, (WPARAM)A.ui, TRUE);
-        SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(32));
-        SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(32));
+        SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(28));
+        SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(28));
     }
-    for (int i = 0; i < kMaxCounters; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)A.ui, TRUE);
+    if (A.themeSel) {
+        SendMessageW(A.themeSel, WM_SETFONT, (WPARAM)A.ui, TRUE);
+        SendMessageW(A.themeSel, CB_SETITEMHEIGHT, (WPARAM)-1, S(28));
+        SendMessageW(A.themeSel, CB_SETITEMHEIGHT, 0, S(28));
+    }
+    for (int i = 0; i < kMaxCounters; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)(k >= K_H && k <= K_S ? A.num : A.ui), TRUE);
 }
 
 // ---------- 狀態 ----------
@@ -229,7 +271,7 @@ static void TryColors(COLORREF nf, COLORREF nb, bool changedFg) {
         if (changedFg) nb = BestBlackOrWhite(nf); else nf = BestBlackOrWhite(nb);
     }
     A.cfg.fg = nf; A.cfg.bg = nb;
-    InvalidateRect(A.hwnd, nullptr, FALSE);
+    ApplyColors();
 }
 static bool PickColor(COLORREF& c) {
     static COLORREF custom[16];
@@ -260,10 +302,6 @@ static bool SaveAll() {
 // ---------- 繪製（GDI+ 抗鋸齒 + 雙重緩衝）----------
 using namespace Gdiplus;
 static Color Col(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
-static COLORREF Mix(COLORREF a, COLORREF b, int pct) {  // a 與 b 依 pct% 混合
-    return RGB(GetRValue(a) + (GetRValue(b) - GetRValue(a)) * pct / 100, GetGValue(a) + (GetGValue(b) - GetGValue(a)) * pct / 100,
-               GetBValue(a) + (GetBValue(b) - GetBValue(a)) * pct / 100);
-}
 static void RoundRectPath(GraphicsPath& p, RectF r, REAL rad) {
     REAL d = rad * 2;
     p.AddArc(r.X, r.Y, d, d, 180, 90);
@@ -272,8 +310,12 @@ static void RoundRectPath(GraphicsPath& p, RectF r, REAL rad) {
     p.AddArc(r.X, r.GetBottom() - d, d, d, 90, 90);
     p.CloseFigure();
 }
-static const COLORREF kText = RGB(203, 213, 225);   // 輔助文字 #CBD5E1
-static const COLORREF kBlue = RGB(96, 165, 250);    // 次要色 #60A5FA
+static RectF ToRectF(const RECT& r) { return RectF((REAL)r.left, (REAL)r.top, (REAL)(r.right - r.left), (REAL)(r.bottom - r.top)); }
+static void FillRound(Graphics& g, const RectF& r, REAL rad, COLORREF fill, COLORREF border) {  // 圓角填色＋1px 邊框
+    GraphicsPath p; RoundRectPath(p, r, rad);
+    SolidBrush b(Col(fill)); g.FillPath(&b, &p);
+    Pen pen(Col(border), 1.0f); g.DrawPath(&pen, &p);
+}
 
 static void Paint() {
     PAINTSTRUCT ps; HDC dc = BeginPaint(A.hwnd, &ps);
@@ -282,44 +324,48 @@ static void Paint() {
     HBITMAP bmp = CreateCompatibleBitmap(dc, W, H);
     HGDIOBJ oldBmp = SelectObject(m, bmp);
     {   // GDI+ 物件皆為區域變數，離開區塊時自動釋放
+        const Palette& c = A.pal;
         Graphics g(m);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
-        { SolidBrush b(Col(A.cfg.bg)); g.FillRectangle(&b, 0, 0, W, H); }
-        { SolidBrush b(Col(Mix(A.cfg.bg, RGB(0, 0, 0), 30))); g.FillRectangle(&b, 0, 0, W, ToolbarH()); }
+        g.Clear(Col(c.bg));  // 用 Clear 填底，避免抗鋸齒在邊緣殘留黑線
+        g.SetSmoothingMode(SmoothingModeNone);
+        { SolidBrush b(Col(c.card)); g.FillRectangle(&b, 0, 0, W, ToolbarH()); }  // 工具列面板
+        { SolidBrush b(Col(c.border)); g.FillRectangle(&b, 0, ToolbarH() - 1, W, 1); }
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+
+        FontFamily ui(L"Segoe UI");
+        FontFamily mono(A.mono);
+        const FontFamily* mf = mono.GetLastStatus() == Ok ? &mono : FontFamily::GenericMonospace();
+        const FontFamily* uf = ui.GetLastStatus() == Ok ? &ui : FontFamily::GenericSansSerif();
+        Font fsm(uf, (REAL)S(kUiPx), FontStyleRegular, UnitPixel);
+        Font fbold(uf, (REAL)S(kUiPx), FontStyleBold, UnitPixel);
+        Font ftitle(uf, (REAL)S(20), FontStyleBold, UnitPixel);
+        StringFormat cf; cf.SetAlignment(StringAlignmentCenter); cf.SetLineAlignment(StringAlignmentCenter);
+        cf.SetFormatFlags(StringFormatFlagsNoWrap);
+        { SolidBrush b(Col(Ink(c.accent, c.card, c.text))); g.DrawString(L"佈景主題", -1, &fbold, ToRectF(ThemeTitleRect(W)), &cf, &b); }
 
         PanelRects p = Layout();
         int i = Cur();
         tick_t now = GetTickCount64();
-        RectF card((REAL)p.card.left, (REAL)p.card.top, (REAL)(p.card.right - p.card.left), (REAL)(p.card.bottom - p.card.top));
-        REAL rad = (REAL)S(16);
+        for (int k = K_H; k <= K_S; k++)  // 輸入框外框
+            FillRound(g, ToRectF(p.edit[k]), (REAL)S(8), c.card, GetFocus() == A.ctl[i][k] ? c.accent : c.border);
+        RectF card = ToRectF(p.card);
+        REAL rad = (REAL)S(12);
         if (card.Width > 40 && card.Height > 40) {
-            for (int k = 10; k >= 1; k--) {  // 琥珀黃半透明柔光
-                GraphicsPath gp; RectF r = card; REAL e = (REAL)k * S(2) * 0.8f;
-                r.X -= e; r.Y -= e; r.Width += 2 * e; r.Height += 2 * e;
-                RoundRectPath(gp, r, rad + e);
-                Pen pen(Col(A.cfg.fg, 4 + (11 - k) * 2), (REAL)S(2));
-                g.DrawPath(&pen, &gp);
-            }
-            GraphicsPath cp; RoundRectPath(cp, card, rad);
-            { LinearGradientBrush lg(card, Col(Mix(A.cfg.bg, RGB(255, 255, 255), 9)), Col(Mix(A.cfg.bg, RGB(255, 255, 255), 2)), LinearGradientModeVertical);
-              g.FillPath(&lg, &cp); }
-            { Pen border(Color(31, 255, 255, 255), 1.0f); g.DrawPath(&border, &cp); }
-
-            FontFamily ui(L"Segoe UI");
-            FontFamily mono(A.mono);
-            const FontFamily* mf = mono.GetLastStatus() == Ok ? &mono : FontFamily::GenericMonospace();
-            const FontFamily* uf = ui.GetLastStatus() == Ok ? &ui : FontFamily::GenericSansSerif();
-            REAL pad = (REAL)S(18), th = (REAL)S(26);
-            Font fsm(uf, (REAL)S(18), FontStyleRegular, UnitPixel);
-            SolidBrush tb(Col(kText)), ab(Col(A.cfg.fg));
+            FillRound(g, card, rad, c.card, c.border);
+            REAL pad = (REAL)S(20), th = (REAL)S(30);
+            SolidBrush tb(Col(c.text)), db(Col(c.digits));
             std::wstring lab = Label(i);
             { StringFormat sf; sf.SetTrimming(StringTrimmingEllipsisCharacter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
-              g.DrawString(lab.c_str(), -1, &fsm, RectF(card.X + pad, card.Y + pad, card.Width * 0.55f - pad, th), &sf, &tb); }
+              g.DrawString(lab.c_str(), -1, &ftitle, RectF(card.X + pad, card.Y + pad, card.Width * 0.55f - pad, th), &sf, &tb); }
             const CounterState& cs = A.st[i];
-            const wchar_t* status = cs.running ? L"RUNNING" : (cs.paused ? L"PAUSED" : (cs.remainMs == 0 && cs.setMs > 0 ? L"TIME UP" : L"READY"));
+            const bool up = !cs.running && !cs.paused && cs.remainMs == 0 && cs.setMs > 0;
+            const wchar_t* status = cs.running ? L"RUNNING" : (cs.paused ? L"PAUSED" : (up ? L"TIME UP" : L"READY"));
+            const COLORREF sc0 = cs.running ? c.ok : (cs.paused ? c.warn : (up ? c.danger : c.accent));
             { StringFormat sf; sf.SetAlignment(StringAlignmentFar);
-              g.DrawString(status, -1, &fsm, RectF(card.X + card.Width * 0.5f, card.Y + pad, card.Width * 0.5f - pad, th), &sf, &ab); }
+              SolidBrush sb(Col(Ink(sc0, c.card, c.text)));
+              g.DrawString(status, -1, &fbold, RectF(card.X + card.Width * 0.5f, card.Y + pad, card.Width * 0.5f - pad, th), &sf, &sb); }
 
             // 中央大字：等寬字型，依可用範圍等比例縮放
             tick_t t = CtrDisplaySec(cs, now);
@@ -341,29 +387,29 @@ static void Paint() {
                 if (px < 8) px = 8;
                 Font fd(mf, px, FontStyleBold, UnitPixel);
                 RectF b2; g.MeasureString(txt, -1, &fd, PointF(0, 0), &tf, &b2);
-                g.DrawString(txt, -1, &fd, PointF(dx + (dw - b2.Width) / 2, dy + (dh - b2.Height) / 2), &tf, &ab);
+                g.DrawString(txt, -1, &fd, PointF(dx + (dw - b2.Width) / 2, dy + (dh - b2.Height) / 2), &tf, &db);
             }
-            // 進度條（次要青藍色）
+            // 進度條（主強調色）
             REAL bh = (REAL)S(6), bx = card.X + pad, bw = card.Width - 2 * pad, by = card.GetBottom() - pad - bh + S(2);
             if (cs.setMs > 0 && bw > 10) {
                 double frac = (double)CtrRemaining(cs, now) / (double)cs.setMs;
                 if (frac < 0) frac = 0; if (frac > 1) frac = 1;
                 GraphicsPath tr; RoundRectPath(tr, RectF(bx, by, bw, bh), bh / 2);
-                SolidBrush trb(Color(40, 255, 255, 255)); g.FillPath(&trb, &tr);
+                SolidBrush trb(Col(Mix(c.card, c.text, 12))); g.FillPath(&trb, &tr);
                 REAL fw = (REAL)(bw * frac);
-                if (fw >= bh) { GraphicsPath fp; RoundRectPath(fp, RectF(bx, by, fw, bh), bh / 2); SolidBrush fb(Col(kBlue)); g.FillPath(&fb, &fp); }
+                if (fw >= bh) { GraphicsPath fp; RoundRectPath(fp, RectF(bx, by, fw, bh), bh / 2); SolidBrush fb(Col(c.accent)); g.FillPath(&fb, &fp); }
             }
             A.shown[i] = CtrDisplaySec(cs, now);
+        }
 
-            // 「時 分 秒」標籤
-            static const wchar_t* u[3] = {L"時", L"分", L"秒"};
-            SolidBrush chipB(Col(kBlue)), chipT(Col(RGB(15, 30, 54)));
-            StringFormat cf; cf.SetAlignment(StringAlignmentCenter); cf.SetLineAlignment(StringAlignmentCenter);
-            for (int k = 0; k < 3; k++) {
-                RectF r((REAL)p.chip[k].left, (REAL)p.chip[k].top, (REAL)(p.chip[k].right - p.chip[k].left), (REAL)(p.chip[k].bottom - p.chip[k].top));
-                g.FillRectangle(&chipB, r);
-                g.DrawString(u[k], -1, &fsm, r, &cf, &chipT);
-            }
+        // 「時 分 秒」標籤：淡色底，與按鈕區隔
+        static const wchar_t* u[3] = {L"時", L"分", L"秒"};
+        const COLORREF chip = Mix(c.bg, c.accent, 14);
+        SolidBrush chipT(Col(Ink(c.accent, chip, c.text)));
+        for (int k = 0; k < 3; k++) {
+            RectF r = ToRectF(p.chip[k]);
+            FillRound(g, r, (REAL)S(8), chip, chip);
+            g.DrawString(u[k], -1, &fbold, r, &cf, &chipT);
         }
         g.Flush();
     }
@@ -372,35 +418,51 @@ static void Paint() {
     EndPaint(A.hwnd, &ps);
 }
 
-// 按鈕風格：圓角、半透明填色＋細邊框，與主卡片同一套配色；不同用途以不同強調色區分
-enum BtnRole { R_NEUTRAL, R_BLUE_SOFT, R_AMBER_SOFT, R_AMBER_SOLID, R_BLUE_SOLID, R_GHOST };
+// 按鈕風格：圓角；執行／暫停／停止用狀態色，其他以主題色區分用途
+enum BtnRole { R_NEUTRAL, R_ADD, R_DANGER_SOFT, R_ACCENT, R_OK, R_WARN, R_DANGER };
 static BtnRole RoleOf(int id) {
-    if (id == ID_ADD || id == ID_DEL) return R_BLUE_SOFT;
-    if (id == ID_SAVE) return R_AMBER_SOFT;
+    if (id == ID_ADD) return R_ADD;
+    if (id == ID_DEL) return R_DANGER_SOFT;
+    if (id == ID_SAVE) return R_ACCENT;
     if (id == ID_FG || id == ID_BG || id == ID_MUTE || id == ID_FULL) return R_NEUTRAL;
     int k = (id - ID_CTR_BASE) % 10;
-    if (k == K_START) return R_AMBER_SOLID;
-    if (k == K_PAUSE) return R_BLUE_SOLID;
-    return R_GHOST;
+    if (k == K_START) return R_OK;
+    if (k == K_PAUSE) return R_WARN;
+    return R_DANGER;
 }
 static void DrawBtn(const DRAWITEMSTRUCT* d) {
+    const Palette& c = A.pal;
     BtnRole role = RoleOf((int)d->CtlID);
     RECT wr; GetWindowRect(d->hwndItem, &wr);
     POINT tl = {wr.left, wr.top}; ScreenToClient(A.hwnd, &tl);
-    COLORREF parent = tl.y < ToolbarH() ? Mix(A.cfg.bg, RGB(0, 0, 0), 30) : A.cfg.bg;  // 圓角外側填父層底色
+    COLORREF parent = tl.y < ToolbarH() ? c.card : c.bg;  // 圓角外側填父層底色
     int w = d->rcItem.right - d->rcItem.left, h = d->rcItem.bottom - d->rcItem.top;
     wchar_t t[32]; GetWindowTextW(d->hwndItem, t, 32);
     bool down = (d->itemState & ODS_SELECTED) != 0, focus = (d->itemState & ODS_FOCUS) != 0;
+    bool off = (d->itemState & ODS_DISABLED) != 0, hover = A.hover == d->hwndItem && !off;
 
-    Color fill, border, text;
+    COLORREF fill, border, text;
     switch (role) {
-    case R_AMBER_SOLID: fill = Col(A.cfg.fg); border = Col(Mix(A.cfg.fg, RGB(255, 255, 255), 30)); text = Col(BestBlackOrWhite(A.cfg.fg)); break;
-    case R_BLUE_SOLID:  fill = Col(kBlue);    border = Col(Mix(kBlue, RGB(255, 255, 255), 30));    text = Col(BestBlackOrWhite(kBlue)); break;
-    case R_BLUE_SOFT:   fill = Col(kBlue, 46); border = Col(kBlue, 150);   text = Col(Mix(kBlue, RGB(255, 255, 255), 35)); break;
-    case R_AMBER_SOFT:  fill = Col(A.cfg.fg, 40); border = Col(A.cfg.fg, 150); text = Col(Mix(A.cfg.fg, RGB(255, 255, 255), 20)); break;
-    case R_GHOST:       fill = Color(0, 0, 0, 0); border = Color(110, 203, 213, 225); text = Col(kText); break;
-    default:            fill = Color(22, 255, 255, 255); border = Color(56, 255, 255, 255); text = Col(kText); break;
+    case R_ACCENT: fill = c.accent; break;
+    case R_OK:     fill = c.ok; break;
+    case R_WARN:   fill = c.warn; break;
+    case R_DANGER: fill = c.danger; break;
+    case R_ADD:         fill = Mix(parent, c.accent, 12); break;
+    case R_DANGER_SOFT: fill = Mix(parent, c.danger, 12); break;
+    default:            fill = Mix(c.card, c.text, 4); break;
     }
+    if (role >= R_ACCENT) { border = fill; text = BestBlackOrWhite(fill); }  // 實心按鈕：依底色取黑或白字
+    else {
+        border = role == R_ADD ? c.accent : (role == R_DANGER_SOFT ? c.danger : c.border);
+        text = c.text;
+    }
+    // 懸停／按下：往文字反方向加深或提亮，維持文字可讀
+    if (down || hover) {
+        COLORREF toward = role >= R_ACCENT ? BestBlackOrWhite(text) : c.text;
+        fill = Mix(fill, toward, down ? 20 : 10);
+    }
+    if (off) { fill = Mix(parent, c.text, 5); border = c.border; text = Mix(parent, c.text, 40); }
+
     HDC mdc = CreateCompatibleDC(d->hDC);
     HBITMAP bmp = CreateCompatibleBitmap(d->hDC, w, h);
     HGDIOBJ old = SelectObject(mdc, bmp);
@@ -408,29 +470,138 @@ static void DrawBtn(const DRAWITEMSTRUCT* d) {
         Graphics g(mdc);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
-        { SolidBrush pb(Col(parent)); g.FillRectangle(&pb, 0, 0, w, h); }
+        g.Clear(Col(parent));
         RectF r(0.5f, 0.5f, (REAL)w - 1.5f, (REAL)h - 1.5f);
-        GraphicsPath gp; RoundRectPath(gp, r, (REAL)S(10));
-        { SolidBrush fb(fill); g.FillPath(&fb, &gp); }
-        if (down) { SolidBrush ob(Color(70, 0, 0, 0)); g.FillPath(&ob, &gp); }
-        { Pen pen(border, 1.0f); g.DrawPath(&pen, &gp); }
-        if (focus) {
+        FillRound(g, r, (REAL)S(8), fill, border);
+        if (focus && !off) {
             RectF fr(r.X + 3, r.Y + 3, r.Width - 6, r.Height - 6);
-            GraphicsPath fp; RoundRectPath(fp, fr, (REAL)S(7));
-            Pen fpn(Color(150, 255, 255, 255), 1.0f); fpn.SetDashStyle(DashStyleDot); g.DrawPath(&fpn, &fp);
+            GraphicsPath fp; RoundRectPath(fp, fr, (REAL)S(6));
+            Pen fpn(Col(text, 150), 1.0f); fpn.SetDashStyle(DashStyleDot); g.DrawPath(&fpn, &fp);
         }
         FontFamily ff(L"Segoe UI");
         const FontFamily* fam = ff.GetLastStatus() == Ok ? &ff : FontFamily::GenericSansSerif();
-        Font font(fam, (REAL)S(kUiPx), FontStyleRegular, UnitPixel);
+        Font font(fam, (REAL)S(kUiPx), FontStyleBold, UnitPixel);
         StringFormat sf; sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentCenter);
         sf.SetFormatFlags(StringFormatFlagsNoWrap);
-        SolidBrush tb(text);
+        SolidBrush tb(Col(text));
         RectF tr(0, down ? 1.0f : 0.0f, (REAL)w, (REAL)h);
         g.DrawString(t, -1, &font, tr, &sf, &tb);
         g.Flush();
     }
     BitBlt(d->hDC, d->rcItem.left, d->rcItem.top, w, h, mdc, 0, 0, SRCCOPY);
     SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+}
+
+// ---------- 下拉選單與輸入框配色 ----------
+static LRESULT FieldColors(HDC dc) {
+    SetTextColor(dc, A.pal.text);
+    SetBkColor(dc, A.pal.card);
+    return (LRESULT)A.field;
+}
+static void DrawItem(const DRAWITEMSTRUCT* d) {  // 下拉清單項目
+    if (d->itemState & ODS_COMBOBOXEDIT) { InvalidateRect(d->hwndItem, nullptr, FALSE); return; }  // 收合狀態由 PaintCombo 繪製
+    const bool sel = (d->itemState & ODS_SELECTED) != 0;
+    HBRUSH b = CreateSolidBrush(sel ? Mix(A.pal.card, A.pal.accent, 18) : A.pal.card);
+    FillRect(d->hDC, &d->rcItem, b);
+    DeleteObject(b);
+    if ((int)d->itemID < 0) return;
+    wchar_t t[64] = {};
+    if (SendMessageW(d->hwndItem, CB_GETLBTEXTLEN, d->itemID, 0) < 64) SendMessageW(d->hwndItem, CB_GETLBTEXT, d->itemID, (LPARAM)t);
+    HGDIOBJ old = SelectObject(d->hDC, A.ui);
+    SetBkMode(d->hDC, TRANSPARENT);
+    SetTextColor(d->hDC, A.pal.text);
+    RECT r = d->rcItem; r.left += S(10);
+    DrawTextW(d->hDC, t, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(d->hDC, old);
+}
+static void PaintCombo(HWND h) {  // 收合狀態：圓角外框、文字與箭頭（雙重緩衝）
+    PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
+    RECT rc; GetClientRect(h, &rc);
+    const Palette& c = A.pal;
+    const bool list = h == A.themeSel;  // 不可輸入的清單型選單
+    const bool off = !IsWindowEnabled(h), open = SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0;
+    const bool hover = A.hover == h && !off, focus = GetFocus() == h || (!list && GetParent(GetFocus()) == h);
+    COLORREF fill = c.card;
+    if (list && (open || hover)) fill = Mix(c.card, c.text, open ? 10 : 5);
+    if (off) fill = Mix(c.card, c.text, 5);
+    const COLORREF border = !off && (open || hover || focus) ? c.accent : c.border;
+    HDC mdc = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
+    HGDIOBJ old = SelectObject(mdc, bmp);
+    {
+        Graphics g(mdc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+        g.Clear(Col(c.card));
+        FillRound(g, RectF(0.5f, 0.5f, (REAL)rc.right - 1.5f, (REAL)rc.bottom - 1.5f), (REAL)S(8), fill, border);
+        const COLORREF ink = off ? Mix(c.card, c.text, 40) : c.text;
+        REAL ax = (REAL)(rc.right - S(15)), ay = (REAL)rc.bottom / 2, a = (REAL)S(4);
+        PointF v[3] = {PointF(ax - a, ay - a / 2), PointF(ax, ay + a / 2), PointF(ax + a, ay - a / 2)};
+        Pen arrow(Col(ink), (REAL)S(2)); g.DrawLines(&arrow, v, 3);
+        if (list) {
+            wchar_t t[64] = {}; GetWindowTextW(h, t, 64);
+            FontFamily ff(L"Segoe UI");
+            const FontFamily* fam = ff.GetLastStatus() == Ok ? &ff : FontFamily::GenericSansSerif();
+            Font font(fam, (REAL)S(kUiPx), FontStyleRegular, UnitPixel);
+            StringFormat sf; sf.SetLineAlignment(StringAlignmentCenter); sf.SetFormatFlags(StringFormatFlagsNoWrap);
+            sf.SetTrimming(StringTrimmingEllipsisCharacter);
+            SolidBrush tb(Col(ink));
+            g.DrawString(t, -1, &font, RectF((REAL)S(8), 0, (REAL)(rc.right - S(34)), (REAL)rc.bottom), &sf, &tb);
+        }
+        g.Flush();
+    }
+    COMBOBOXINFO ci = {sizeof ci};
+    if (!list && GetComboBoxInfo(h, &ci) && ci.hwndItem) {  // 避開文字框，避免覆蓋與閃爍
+        RECT er; GetWindowRect(ci.hwndItem, &er);
+        MapWindowPoints(nullptr, h, (POINT*)&er, 2);
+        ExcludeClipRect(dc, er.left, er.top, er.right, er.bottom);
+    }
+    BitBlt(dc, 0, 0, rc.right, rc.bottom, mdc, 0, 0, SRCCOPY);
+    SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
+    EndPaint(h, &ps);
+}
+
+// ---------- 懸停追蹤（子類別化）----------
+static WNDPROC g_btnProc = nullptr, g_comboProc = nullptr;
+static void TrackHover(HWND h, UINT msg) {
+    if (msg == WM_MOUSEMOVE && A.hover != h) {
+        A.hover = h;
+        TRACKMOUSEEVENT e = {sizeof e, TME_LEAVE, h, 0};
+        TrackMouseEvent(&e);
+        InvalidateRect(h, nullptr, FALSE);
+    } else if (msg == WM_MOUSELEAVE && A.hover == h) {
+        A.hover = nullptr;
+        InvalidateRect(h, nullptr, FALSE);
+    }
+}
+static LRESULT CALLBACK BtnProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    TrackHover(h, msg);
+    if (msg == WM_ERASEBKGND) return 1;
+    return CallWindowProcW(g_btnProc, h, msg, w, l);
+}
+static LRESULT CALLBACK ComboProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    TrackHover(h, msg);
+    switch (msg) {
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: PaintCombo(h); return 0;
+    case WM_CTLCOLOREDIT:  // 文字框與清單的通知送給下拉選單本身
+    case WM_CTLCOLORLISTBOX: return FieldColors((HDC)w);
+    }
+    LRESULT r = CallWindowProcW(g_comboProc, h, msg, w, l);
+    if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == CB_SETCURSEL)
+        InvalidateRect(h, nullptr, FALSE);  // 系統可能直接繪製舊樣式，重畫覆蓋
+    return r;
+}
+static void HookHover(HWND h, WNDPROC& old, WNDPROC proc) {
+    old = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)proc);
+}
+
+// 主題或自訂顏色變更：重算色盤並重繪全部視窗
+static void ApplyColors() {
+    A.pal = MakePalette(A.cfg.theme, A.cfg.fg, A.cfg.bg);
+    if (A.field) DeleteObject(A.field);
+    A.field = CreateSolidBrush(A.pal.card);
+    RedrawWindow(A.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
 // ---------- 單一執行個體 ----------
@@ -448,14 +619,18 @@ static void Create(HWND h) {
     for (int k = 0; k < 6; k++)
         A.gb[k] = CreateWindowW(L"BUTTON", kBtnText[k], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)(ID_ADD + k), nullptr, nullptr);
     A.save = CreateWindowW(L"BUTTON", L"儲存", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SAVE, nullptr, nullptr);
-    A.sel = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWN | CBS_AUTOHSCROLL, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
+    const DWORD combo = WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
+    A.sel = CreateWindowExW(0, L"COMBOBOX", L"", combo | CBS_DROPDOWN | CBS_AUTOHSCROLL, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_SEL, nullptr, nullptr);
+    A.themeSel = CreateWindowExW(0, L"COMBOBOX", L"", combo | CBS_DROPDOWNLIST, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_THEME, nullptr, nullptr);
+    for (const Theme& t : kThemes) SendMessageW(A.themeSel, CB_ADDSTRING, 0, (LPARAM)t.name);
+    SendMessageW(A.themeSel, CB_SETCURSEL, A.cfg.theme, 0);
     for (int i = 0; i < kMaxCounters; i++) {
         int base = ID_CTR_BASE + i * 10;
         for (int k = 0; k < K_N; k++) {
             HMENU id = (HMENU)(INT_PTR)(base + k);
             if (k <= K_S) {
                 DWORD st = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | (k == K_LABEL ? 0 : (ES_NUMBER | ES_CENTER));
-                A.ctl[i][k] = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", st, 0, 0, 10, 10, h, id, nullptr, nullptr);
+                A.ctl[i][k] = CreateWindowExW(0, L"EDIT", L"", st, 0, 0, 10, 10, h, id, nullptr, nullptr);
                 SendMessageW(A.ctl[i][k], EM_SETLIMITTEXT, k == K_LABEL ? 12 : 2, 0);
             } else {
                 static const wchar_t* t[3] = {L"開始", L"暫停", L"重設"};
@@ -468,6 +643,12 @@ static void Create(HWND h) {
     for (int i = 0; i < A.cfg.count; i++) MakeUnique(i);
     if (A.cfg.active >= A.cfg.count) A.cfg.active = 0;
     MakeFont();
+    for (int k = 0; k < 6; k++) HookHover(A.gb[k], g_btnProc, BtnProc);
+    HookHover(A.save, g_btnProc, BtnProc);
+    for (int i = 0; i < kMaxCounters; i++) for (int k = K_START; k < K_N; k++) HookHover(A.ctl[i][k], g_btnProc, BtnProc);
+    HookHover(A.sel, g_comboProc, ComboProc);
+    HookHover(A.themeSel, g_comboProc, ComboProc);
+    ApplyColors();
     UpdateToggleText();
     for (int i = 0; i < kMaxCounters; i++) { ReadTime(i); CtrReset(A.st[i]); }
     A.ready = true;
@@ -532,6 +713,18 @@ static void ToggleCurrent() {  // 空白鍵：開始／暫停目前顯示的組�
 }
 
 static void OnCommand(int id, int code) {
+    if ((id == ID_SEL || id == ID_THEME) && (code == CBN_DROPDOWN || code == CBN_CLOSEUP))
+        InvalidateRect(id == ID_SEL ? A.sel : A.themeSel, nullptr, FALSE);
+    if (id == ID_THEME) {
+        if (code == CBN_SELCHANGE) {  // 套用主題：數字色與背景色一併回到主題值
+            int s = (int)SendMessageW(A.themeSel, CB_GETCURSEL, 0, 0);
+            if (s >= 0 && s < kThemeCount) {
+                A.cfg.theme = s; A.cfg.fg = kThemes[s].text; A.cfg.bg = kThemes[s].bg;
+                ApplyColors();
+            }
+        } else if (code == CBN_CLOSEUP) SetFocus(A.hwnd);
+        return;
+    }
     if (id == ID_SEL) {
         if (code == CBN_EDITCHANGE) {  // 在下拉選單直接改名：同步到該組名稱
             wchar_t b[64] = {}; GetWindowTextW(A.sel, b, 64);
@@ -549,6 +742,7 @@ static void OnCommand(int id, int code) {
     }
     if (id >= ID_CTR_BASE && id < ID_CTR_BASE + kMaxCounters * 10) {
         int i = (id - ID_CTR_BASE) / 10, k = (id - ID_CTR_BASE) % 10;
+        if (k >= K_H && k <= K_S && (code == EN_SETFOCUS || code == EN_KILLFOCUS)) InvalidateRect(A.hwnd, nullptr, FALSE);  // 外框焦點色
         if (k == K_LABEL) {
             if (code == EN_CHANGE && A.ready && !A.busy) RefreshCombo();
         } else if (code == EN_CHANGE && A.ready && !A.busy && k >= K_H && k <= K_S) {
@@ -590,9 +784,21 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
     case WM_CREATE: Create(h); return 0;
     case WM_COMMAND: OnCommand(LOWORD(w), HIWORD(w)); return 0;
-    case WM_DRAWITEM: DrawBtn((const DRAWITEMSTRUCT*)l); return TRUE;
+    case WM_DRAWITEM: {
+        const DRAWITEMSTRUCT* d = (const DRAWITEMSTRUCT*)l;
+        if (d->CtlType == ODT_COMBOBOX) DrawItem(d); else DrawBtn(d);
+        return TRUE;
+    }
+    case WM_MEASUREITEM: ((MEASUREITEMSTRUCT*)l)->itemHeight = S(28); return TRUE;
+    case WM_CTLCOLOREDIT: return FieldColors((HDC)w);
     case WM_ERASEBKGND: return 1;
-    case WM_LBUTTONDOWN: SetFocus(h); return 0;  // 點空白處取得焦點，空白鍵才能開始／暫停
+    case WM_LBUTTONDOWN: {  // 點輸入框外框即進入輸入；點空白處取得焦點，空白鍵才能開始／暫停
+        POINT pt = {(short)LOWORD(l), (short)HIWORD(l)};
+        PanelRects p = Layout();
+        for (int k = K_H; k <= K_S; k++) if (PtInRect(&p.edit[k], pt)) { SetFocus(A.ctl[Cur()][k]); return 0; }
+        SetFocus(h);
+        return 0;
+    }
     case WM_PAINT: Paint(); return 0;
     case WM_SIZE: DoLayout(); return 0;
     case WM_TIMER: {

@@ -60,7 +60,10 @@ std::string ConfigToXml(const Config& g) {
                            g.x, g.y, g.w, g.h, g.fullscreen ? 1 : 0);
     else snprintf(b, sizeof b, "  <window width=\"%d\" height=\"%d\" fullscreen=\"%d\"/>\n", g.w, g.h, g.fullscreen ? 1 : 0);
     x += b;
-    x += "  <display foreground=\"" + HexOf(g.fg) + "\" background=\"" + HexOf(g.bg) + "\"/>\n";
+    const Theme& t = kThemes[g.theme >= 0 && g.theme < kThemeCount ? g.theme : 0];
+    x += "  <theme name=\"" + XmlEscape(WideToUtf8(t.name)) + "\"/>\n";
+    if (g.fg != t.text || g.bg != t.bg)  // 只有自訂顏色時才寫入
+        x += "  <display foreground=\"" + HexOf(g.fg) + "\" background=\"" + HexOf(g.bg) + "\"/>\n";
     snprintf(b, sizeof b, "  <sound mute=\"%d\"/>\n  <counters count=\"%d\" active=\"%d\">\n", g.mute ? 1 : 0, g.count, g.active + 1);
     x += b;
     for (int i = 0; i < kMaxCounters; i++) {
@@ -217,11 +220,25 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
         g.h = GetInt(w, "height", g.h, 200, 20000);
         g.fullscreen = GetInt(w, "fullscreen", 0, 0, 1) != 0;
     }
+    const Node* theme = Child(root, "theme");
+    bool known = false;
+    if (theme) {
+        auto n = theme->attr.find("name");
+        const int idx = n == theme->attr.end() ? -1 : FindTheme(Utf8ToWide(n->second));
+        known = idx >= 0;
+        if (known) g.theme = idx;  // 未知名稱維持預設主題
+    }
+    g.fg = kThemes[g.theme].text;
+    g.bg = kThemes[g.theme].bg;
     if (const Node* d = Child(root, "display")) {
+        // 無 <theme> 的舊檔：以舊版預設色為基準，仍是舊預設色就改跟隨主題
+        const COLORREF oldFg = RGB(255, 209, 102), oldBg = RGB(15, 30, 54);
+        COLORREF fg = theme ? g.fg : oldFg, bg = theme ? g.bg : oldBg;
         auto f = d->attr.find("foreground");
         auto b = d->attr.find("background");
-        if (f != d->attr.end()) ParseHex(f->second, g.fg);
-        if (b != d->attr.end()) ParseHex(b->second, g.bg);
+        if (f != d->attr.end()) ParseHex(f->second, fg);
+        if (b != d->attr.end()) ParseHex(b->second, bg);
+        if (theme ? known : (fg != oldFg || bg != oldBg)) { g.fg = fg; g.bg = bg; }
     }
     g.mute = GetInt(Child(root, "sound"), "mute", 0, 0, 1) != 0;
     if (const Node* cs = keepCounters ? Child(root, "counters") : nullptr) {

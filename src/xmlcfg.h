@@ -4,6 +4,7 @@
 #pragma once
 #include <windows.h>
 #include <string>
+#include "theme.h"
 
 static const int kMaxCounters = 4;  // 內建／最多同時 4 組：2、5、10、15 分鐘
 
@@ -19,8 +20,9 @@ struct Config {
     bool mute = false;
     int count = 4;                       // 1..4（預設內建 4 組）
     int active = 0;                      // 目前顯示的組別 0..3
-    COLORREF fg = RGB(255, 209, 102);   // 暖琥珀黃 #FFD166
-    COLORREF bg = RGB(15, 30, 54);      // 深海軍藍 #0F1E36
+    int theme = 0;                       // kThemes 索引；XML 以主題名稱儲存
+    COLORREF fg = kThemes[0].text;       // 數字色（預設跟隨主題，可自訂）
+    COLORREF bg = kThemes[0].bg;         // 背景色（預設跟隨主題，可自訂）
     CounterCfg c[kMaxCounters];
     Config() {
         c[0].label = L"2分鐘";  c[0].m = 2;
