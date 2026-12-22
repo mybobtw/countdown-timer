@@ -32,6 +32,7 @@ build.bat test     :: 編譯並執行單元測試（全過 exit code 0）
 - [變更紀錄](docs/changelog.md)
 - [提示詞彙整](docs/prompts.md)
 - [驗證下載的 timer.exe（SHA-256）](docs/verify.md)
+- [數位簽章](docs/signing.md)
 
 ## 版權與授權
 - 作者：嘸用

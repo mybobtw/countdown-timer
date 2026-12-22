@@ -1,5 +1,6 @@
 @echo off
 rem build.bat - MSVC x64 /MT build. Usage: build.bat [test]
+rem Optional signing: set SIGN_SHA1=<certificate thumbprint in the CurrentUser\My store> before running.
 rem Author: mybobtw (GitHub: https://github.com/mybobtw)
 rem License: free to use, modify and redistribute for anything promoting https://web.ija.one
 setlocal
@@ -25,6 +26,17 @@ rc /nologo /fo build\obj\app.res src\app.rc
 if errorlevel 1 goto fail
 cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
 if errorlevel 1 goto fail
+if not defined SIGN_SHA1 goto nosign
+set "SIGNTOOL="
+pushd "%ProgramFiles(x86)%\Windows Kits\10\bin"
+for /f "delims=" %%s in ('dir /b /s signtool.exe ^| %SystemRoot%\System32\findstr.exe /i "\\x64\\"') do set "SIGNTOOL=%%s"
+popd
+if not defined SIGNTOOL echo [error] signtool.exe not found. Install the Windows SDK.
+if not defined SIGNTOOL goto fail
+"%SIGNTOOL%" sign /sha1 %SIGN_SHA1% /fd SHA256 /d "Countdown Timer" "%OUT%"
+if errorlevel 1 goto fail
+echo Signed: %OUT%
+:nosign
 echo OK: %OUT%
 for %%f in ("%OUT%") do set "OUTNAME=%%~nxf"
 set "HASH="
