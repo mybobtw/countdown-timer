@@ -22,7 +22,18 @@ set "CF=/nologo /O2 /MT /W4 /EHsc /utf-8 /std:c++17 /DUNICODE /D_UNICODE"
 if /i "%~1"=="test" goto runtest
 tasklist /fi "imagename eq timer.exe" 2>nul | "%SystemRoot%\System32\find.exe" /i "timer.exe" >nul
 if not errorlevel 1 if "%OUT%"=="build\timer.exe" echo [error] timer.exe is running. Exit it from the tray icon first, then rebuild.& exit /b 1
-rc /nologo /fo build\obj\app.res src\app.rc
+rem Version stamp YYYYMMDD_HHMMSS (local time). A generated C helper keeps it locale independent.
+>build\obj\stamp.c echo #include ^<stdio.h^>
+>>build\obj\stamp.c echo #include ^<time.h^>
+>>build\obj\stamp.c echo int main(void){time_t t=time(0);struct tm m;int y,o,d,h,n,s;localtime_s(^&m,^&t);
+>>build\obj\stamp.c echo y=m.tm_year+1900;o=m.tm_mon+1;d=m.tm_mday;h=m.tm_hour;n=m.tm_min;s=m.tm_sec;
+>>build\obj\stamp.c echo printf("#define VER_NUM %%d,%%d,%%d,%%d\n",y,o*100+d,h*100+n,s);
+>>build\obj\stamp.c echo printf("#define VER_STR %%c%%04d%%02d%%02d_%%02d%%02d%%02d%%c\n",34,y,o,d,h,n,s,34);return 0;}
+cl /nologo /W4 /Fo:build\obj\ /Fe:build\obj\stamp.exe build\obj\stamp.c >nul
+if errorlevel 1 goto fail
+build\obj\stamp.exe >build\obj\version.h
+if errorlevel 1 goto fail
+rc /nologo /i build\obj /fo build\obj\app.res src\app.rc
 if errorlevel 1 goto fail
 cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
 if errorlevel 1 goto fail
