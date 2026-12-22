@@ -83,6 +83,14 @@ int main() {
       CounterState z; CtrToggle(z, 0); CHECK(!z.running);  // 未設定時間不啟動
     }
 
+    // 開始鍵：歸零後從設定時間重新開始；執行中無作用；未設定時間不啟動
+    { CounterState t; CtrSetTime(t, 5000);
+      CtrStart(t, 1000); CHECK(CtrTick(t, 6000));
+      CtrStart(t, 7000); CHECK(t.running && !t.paused && t.remainMs == 5000 && t.endTick == 12000);
+      CtrStart(t, 9000); CHECK(t.running && t.endTick == 12000);
+      CounterState z; CtrStart(z, 1000); CHECK(!z.running && z.remainMs == 0);
+    }
+
     // 佈景主題：查表與預設
     CHECK(kThemeCount == 10);
     CHECK(FindTheme(L"清爽辦公（淺）") == 0 && FindTheme(L"暖炭琥珀（深）") == 9);

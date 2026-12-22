@@ -16,7 +16,7 @@
 | `build.bat` | MSVC 建置，輸出 `build\`；設定 `SIGN_SHA1` 時簽章，並產生 `timer.exe.sha256` |
 
 ## 要點
-- 計時：開始時 `endTick = now + remainMs`；每 100ms 檢查，剩餘 = `endTick - now`。歸零 tick 只回傳一次 true，故只響一次。
+- 計時：開始時 `endTick = now + remainMs`（剩餘為 0 時先取設定時間）；每 100ms 檢查，剩餘 = `endTick - now`。歸零 tick 只回傳一次 true，故只響一次。
 - 繪製：GDI+（`SmoothingModeAntiAlias`）畫到記憶體 DC 再 `BitBlt`；`WM_ERASEBKGND` 回傳 1。GDI+ 物件皆為區域變數（RAII），啟動／結束時 `GdiplusStartup`／`GdiplusShutdown`。數字字型以 100px 量測字寬，再依可用寬高縮放。
 - 配色：色票只定義於 `theme.h`。`MakePalette` 由主題索引與目前數字色／背景色產生色盤；背景色為自訂值時，卡片、文字與邊框改由背景色推導。`ApplyColors` 重算色盤後以 `RedrawWindow` 重繪全部子視窗。數字用主要文字色；強調色／狀態色當文字時，對比不足 4.5:1 以 `Ink` 往主要文字色靠攏。卡片 12px 圓角、1px 邊框。
 - 下拉選單：owner-draw 項目＋子類別化繪製收合外框（雙重緩衝）；按鈕與選單子類別化追蹤懸停。
