@@ -11,6 +11,8 @@
 #include "contrast.h"
 #include "theme.h"
 #include "xmlcfg.h"
+#include "gdip_util.h"
+#include "digit_render.h"
 
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -18,7 +20,7 @@
 #pragma comment(lib, "gdiplus.lib")
 
 enum {
-    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE, ID_THEME,
+    ID_ADD = 100, ID_DEL, ID_FG, ID_BG, ID_MUTE, ID_FULL, ID_SEL, ID_SAVE, ID_THEME, ID_DIGIT,
     ID_CTR_BASE = 200,  // 每組 10 個 ID：+0 標籤 +1 時 +2 分 +3 秒 +4 開始 +5 暫停 +6 重設
     TIMER_ID = 1, TIMER_SAVED = 2, TIMER_INTRO = 3
 };
@@ -38,6 +40,7 @@ struct App {
     HWND save = nullptr;  // 儲存按鈕
     HWND sel = nullptr;  // 組別下拉選單
     HWND themeSel = nullptr;  // 佈景主題下拉選單
+    HWND digitSel = nullptr;  // 數字風格下拉選單
     HWND hover = nullptr;     // 滑鼠目前停留的按鈕／選單
     HFONT ui = nullptr, num = nullptr;
     Palette pal = MakePalette(0, kThemes[0].text, kThemes[0].bg);
@@ -113,6 +116,9 @@ static void Place(HWND h, const RECT& r) {
 // 右上角：[佈景主題][下拉選單]
 static RECT ThemeSelRect(int W) { return RECT{W - S(8) - S(168), S(10), W - S(8), S(10) + S(340)}; }  // 高度含下拉清單
 static RECT ThemeTitleRect(int W) { RECT s = ThemeSelRect(W); return RECT{s.left - S(76), S(10), s.left, S(44)}; }
+// 第二列右側：[數字風格][下拉選單]
+static RECT DigitSelRect(int W) { RECT s = ThemeSelRect(W); return RECT{s.left, S(56), s.right, S(56) + S(340)}; }
+static RECT DigitTitleRect(int W) { RECT s = DigitSelRect(W); return RECT{s.left - S(76), S(56), s.left, S(90)}; }
 
 // 下拉選單內的文字框縮排置中，避免蓋住圓角外框
 static void PlaceComboEdit(HWND combo) {
@@ -132,7 +138,7 @@ static void DoLayout() {
     if (!A.ready) return;
     int W, H; ClientSize(W, H);
     int m = S(8), bh = S(34), y1 = S(10), y2 = S(56);
-    // 第一列：[組別下拉選單][新增][移除][儲存]　[佈景主題]；第二列：[數字色][背景色][靜音][全螢幕]
+    // 第一列：[組別下拉選單][新增][移除][儲存]　[佈景主題]；第二列：[數字色][背景色][靜音][全螢幕]　[數字風格]
     int bw1 = S(64), selW = S(170);  // 下拉選單固定寬度，後面接新增／移除／儲存
     RECT rs = {m, y1, m + selW, y1 + S(260)};  // 高度含下拉清單
     Place(A.sel, rs);
@@ -143,11 +149,16 @@ static void DoLayout() {
     Place(A.gb[0], RECT{m * 2 + selW, y1, m * 2 + selW + bw1, y1 + bh});
     Place(A.gb[1], RECT{m * 3 + selW + bw1, y1, m * 3 + selW + bw1 * 2, y1 + bh});
     Place(A.save, RECT{m * 4 + selW + bw1 * 2, y1, m * 4 + selW + bw1 * 3, y1 + bh});
-    int n = 4, bw = (W - m * (n + 1)) / n;
-    for (int k = 0; k < n; k++) {
+    static const int weight[4] = {76, 76, 84, 132};  // 第二列按鈕寬度比例（合計 368）
+    const int avail = DigitTitleRect(W).left - 5 * m;
+    for (int k = 0, x = m; k < 4; k++) {
+        const int bw = avail * weight[k] / 368;
         ShowWindow(A.gb[2 + k], g_full ? SW_HIDE : SW_SHOWNA);  // 全螢幕時隱藏：數字色、背景色、靜音、全螢幕
-        Place(A.gb[2 + k], RECT{m + k * (bw + m), y2, m + k * (bw + m) + bw, y2 + bh});
+        Place(A.gb[2 + k], RECT{x, y2, x + bw, y2 + bh});
+        x += bw + m;
     }
+    ShowWindow(A.digitSel, g_full ? SW_HIDE : SW_SHOWNA);
+    Place(A.digitSel, DigitSelRect(W));
     PanelRects p = Layout();
     for (int i = 0; i < kMaxCounters; i++) {
         bool vis = i == Cur() && i < A.cfg.count;  // 一次只顯示選取的一組
@@ -179,10 +190,11 @@ static void MakeFont() {
         SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(28));
         SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(28));
     }
-    if (A.themeSel) {
-        SendMessageW(A.themeSel, WM_SETFONT, (WPARAM)A.ui, TRUE);
-        SendMessageW(A.themeSel, CB_SETITEMHEIGHT, (WPARAM)-1, S(28));
-        SendMessageW(A.themeSel, CB_SETITEMHEIGHT, 0, S(28));
+    for (HWND cb : {A.themeSel, A.digitSel}) {
+        if (!cb) continue;
+        SendMessageW(cb, WM_SETFONT, (WPARAM)A.ui, TRUE);
+        SendMessageW(cb, CB_SETITEMHEIGHT, (WPARAM)-1, S(28));
+        SendMessageW(cb, CB_SETITEMHEIGHT, 0, S(28));
     }
     for (int i = 0; i < kMaxCounters; i++) for (int k = 0; k < K_N; k++) if (A.ctl[i][k]) SendMessageW(A.ctl[i][k], WM_SETFONT, (WPARAM)(k >= K_H && k <= K_S ? A.num : A.ui), TRUE);
 }
@@ -262,13 +274,14 @@ static void SetFullscreen(bool on) {
 
 // 套用顏色前依 WCAG 檢查 >= 4.5:1；不足時提示，可一鍵切換另一色或取消
 static void TryColors(COLORREF nf, COLORREF nb, bool changedFg) {
-    double r = WcagContrast(nf, nb);
+    const COLORREF surface = DigitSurface(A.cfg.theme, A.cfg.digit, nb);  // 數字正後方的底色
+    double r = WcagContrast(nf, surface);
     if (r < 4.5) {
         wchar_t msg[256];
         swprintf_s(msg, L"對比度 %.2f:1，低於 WCAG 要求的 4.5:1。\n\n是：自動切換%s為黑/白並套用\n否：取消套用", r,
                    changedFg ? L"背景色" : L"數字色");
         if (MessageBoxW(A.hwnd, msg, L"對比度過低", MB_YESNO | MB_ICONWARNING) != IDYES) return;
-        if (changedFg) nb = BestBlackOrWhite(nf); else nf = BestBlackOrWhite(nb);
+        if (changedFg) nb = BestBlackOrWhite(nf); else nf = BestBlackOrWhite(surface);
     }
     A.cfg.fg = nf; A.cfg.bg = nb;
     ApplyColors();
@@ -301,15 +314,6 @@ static bool SaveAll() {
 
 // ---------- 繪製（GDI+ 抗鋸齒 + 雙重緩衝）----------
 using namespace Gdiplus;
-static Color Col(COLORREF c, int a = 255) { return Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
-static void RoundRectPath(GraphicsPath& p, RectF r, REAL rad) {
-    REAL d = rad * 2;
-    p.AddArc(r.X, r.Y, d, d, 180, 90);
-    p.AddArc(r.GetRight() - d, r.Y, d, d, 270, 90);
-    p.AddArc(r.GetRight() - d, r.GetBottom() - d, d, d, 0, 90);
-    p.AddArc(r.X, r.GetBottom() - d, d, d, 90, 90);
-    p.CloseFigure();
-}
 static RectF ToRectF(const RECT& r) { return RectF((REAL)r.left, (REAL)r.top, (REAL)(r.right - r.left), (REAL)(r.bottom - r.top)); }
 static void FillRound(Graphics& g, const RectF& r, REAL rad, COLORREF fill, COLORREF border) {  // 圓角填色＋1px 邊框
     GraphicsPath p; RoundRectPath(p, r, rad);
@@ -344,6 +348,7 @@ static void Paint() {
         StringFormat cf; cf.SetAlignment(StringAlignmentCenter); cf.SetLineAlignment(StringAlignmentCenter);
         cf.SetFormatFlags(StringFormatFlagsNoWrap);
         { SolidBrush b(Col(Ink(c.accent, c.card, c.text))); g.DrawString(L"佈景主題", -1, &fbold, ToRectF(ThemeTitleRect(W)), &cf, &b); }
+        if (!g_full) { SolidBrush b(Col(Ink(c.accent, c.card, c.text))); g.DrawString(L"數字風格", -1, &fbold, ToRectF(DigitTitleRect(W)), &cf, &b); }
 
         PanelRects p = Layout();
         int i = Cur();
@@ -376,7 +381,11 @@ static void Paint() {
             wchar_t txt[16];
             swprintf_s(txt, L"%02d:%02d:%02d", (int)(t / 3600 > 99 ? 99 : t / 3600), (int)(t / 60 % 60), (int)(t % 60));
             REAL dx = card.X + pad, dy = card.Y + pad + th + S(4), dw = card.Width - 2 * pad, dh = card.Height - 2 * pad - th - S(4) - S(18);
-            if (dw > 10 && dh > 10) {
+            if (dw > 10 && dh > 10 && A.cfg.digit) {  // 指定數字風格：交給風格繪製
+                const RectF area((REAL)(int)dx, (REAL)(int)(dy - S(2)), (REAL)(int)dw, (REAL)(int)(dh + S(10)));
+                DrawDigits(g, DigitPaint{A.cfg.digit, A.cfg.fg, DigitSurface(A.cfg.theme, A.cfg.digit, A.cfg.bg), c.card, c.border,
+                                         area, (REAL)S(10)}, txt);
+            } else if (dw > 10 && dh > 10) {
                 StringFormat tf(StringFormat::GenericTypographic());
                 tf.SetFormatFlags(tf.GetFormatFlags() | StringFormatFlagsNoWrap | StringFormatFlagsMeasureTrailingSpaces);
                 Font f100(mf, 100.0f, FontStyleBold, UnitPixel);
@@ -518,7 +527,7 @@ static void PaintCombo(HWND h) {  // 收合狀態：圓角外框、文字與箭�
     PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);
     RECT rc; GetClientRect(h, &rc);
     const Palette& c = A.pal;
-    const bool list = h == A.themeSel;  // 不可輸入的清單型選單
+    const bool list = h != A.sel;  // 不可輸入的清單型選單
     const bool off = !IsWindowEnabled(h), open = SendMessageW(h, CB_GETDROPPEDSTATE, 0, 0) != 0;
     const bool hover = A.hover == h && !off, focus = GetFocus() == h || (!list && GetParent(GetFocus()) == h);
     COLORREF fill = c.card;
@@ -624,6 +633,14 @@ static void Create(HWND h) {
     A.themeSel = CreateWindowExW(0, L"COMBOBOX", L"", combo | CBS_DROPDOWNLIST, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_THEME, nullptr, nullptr);
     for (const Theme& t : kThemes) SendMessageW(A.themeSel, CB_ADDSTRING, 0, (LPARAM)t.name);
     SendMessageW(A.themeSel, CB_SETCURSEL, A.cfg.theme, 0);
+    A.digitSel = CreateWindowExW(0, L"COMBOBOX", L"", combo | CBS_DROPDOWNLIST, 0, 0, 10, 10, h, (HMENU)(INT_PTR)ID_DIGIT, nullptr, nullptr);
+    SendMessageW(A.digitSel, CB_ADDSTRING, 0, (LPARAM)L"預設（跟隨主題）");
+    for (int i = 0; i < kDigitStyleCount; i++) {
+        wchar_t item[32];
+        swprintf_s(item, L"%02d %s", i + 1, kDigitStyles[i].name);
+        SendMessageW(A.digitSel, CB_ADDSTRING, 0, (LPARAM)item);
+    }
+    SendMessageW(A.digitSel, CB_SETCURSEL, A.cfg.digit, 0);
     for (int i = 0; i < kMaxCounters; i++) {
         int base = ID_CTR_BASE + i * 10;
         for (int k = 0; k < K_N; k++) {
@@ -648,6 +665,7 @@ static void Create(HWND h) {
     for (int i = 0; i < kMaxCounters; i++) for (int k = K_START; k < K_N; k++) HookHover(A.ctl[i][k], g_btnProc, BtnProc);
     HookHover(A.sel, g_comboProc, ComboProc);
     HookHover(A.themeSel, g_comboProc, ComboProc);
+    HookHover(A.digitSel, g_comboProc, ComboProc);
     ApplyColors();
     UpdateToggleText();
     for (int i = 0; i < kMaxCounters; i++) { ReadTime(i); CtrReset(A.st[i]); }
@@ -712,15 +730,36 @@ static void ToggleCurrent() {  // 空白鍵：開始／暫停目前顯示的組�
     InvalidateRect(A.hwnd, nullptr, FALSE);
 }
 
+// 套用主題或數字風格的預設色：數字色回到風格（或主題）預設、背景色回到主題值
+static void ApplyDefaults() {
+    A.cfg.fg = DigitDefaultFg(A.cfg.theme, A.cfg.digit);
+    A.cfg.bg = kThemes[A.cfg.theme].bg;
+    ApplyColors();
+}
+
 static void OnCommand(int id, int code) {
-    if ((id == ID_SEL || id == ID_THEME) && (code == CBN_DROPDOWN || code == CBN_CLOSEUP))
-        InvalidateRect(id == ID_SEL ? A.sel : A.themeSel, nullptr, FALSE);
+    if ((id == ID_SEL || id == ID_THEME || id == ID_DIGIT) && (code == CBN_DROPDOWN || code == CBN_CLOSEUP))
+        InvalidateRect(id == ID_SEL ? A.sel : (id == ID_THEME ? A.themeSel : A.digitSel), nullptr, FALSE);
     if (id == ID_THEME) {
-        if (code == CBN_SELCHANGE) {  // 套用主題：數字色與背景色一併回到主題值
+        if (code == CBN_SELCHANGE) {  // 套用主題：保留數字風格，顏色回到預設
             int s = (int)SendMessageW(A.themeSel, CB_GETCURSEL, 0, 0);
             if (s >= 0 && s < kThemeCount) {
-                A.cfg.theme = s; A.cfg.fg = kThemes[s].text; A.cfg.bg = kThemes[s].bg;
-                ApplyColors();
+                A.cfg.theme = s;
+                ApplyDefaults();
+            }
+        } else if (code == CBN_CLOSEUP) SetFocus(A.hwnd);
+        return;
+    }
+    if (id == ID_DIGIT) {
+        if (code == CBN_SELCHANGE) {  // 套用數字風格：指定風格時一併換成相配主題
+            int s = (int)SendMessageW(A.digitSel, CB_GETCURSEL, 0, 0);
+            if (s >= 0 && s <= kDigitStyleCount) {
+                A.cfg.digit = s;
+                if (s > 0) {
+                    A.cfg.theme = kDigitStyles[s - 1].theme;
+                    SendMessageW(A.themeSel, CB_SETCURSEL, A.cfg.theme, 0);
+                }
+                ApplyDefaults();
             }
         } else if (code == CBN_CLOSEUP) SetFocus(A.hwnd);
         return;
@@ -881,7 +920,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     }
     A.iconSmall = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     HWND h = CreateWindowExW(0, wc.lpszClassName, L"倒數計時器", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, w, hgt, nullptr, nullptr, inst, nullptr);
-    if (!h) { GdiplusShutdown(gtok); return 1; }
+    if (!h) { DigitReleaseCache(); GdiplusShutdown(gtok); return 1; }
     SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)A.iconSmall);
     ShowWindow(h, show);
     UpdateWindow(h);
@@ -897,6 +936,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             SetFullscreen(m.wParam == VK_F11 ? !g_full : false);
             continue;
         } TranslateMessage(&m); DispatchMessageW(&m); }
+    DigitReleaseCache();  // 靜態層快取須在 GdiplusShutdown 前釋放
     GdiplusShutdown(gtok);
     if (mutex) CloseHandle(mutex);
     return (int)m.wParam;

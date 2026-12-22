@@ -3,11 +3,15 @@
 | 檔案 | 說明 |
 |---|---|
 | `src/main.cpp` | Win32 視窗、控制項、GDI 雙重緩衝繪製、DPI、事件處理 |
+| `src/digit_style.h` | 20 組數字風格資料、底色與明暗推導（`DigitInk`）、固定格位版面（`DigitLayout`） |
+| `src/digit_render.h/.cpp` | 數字風格繪製（段碼、筆畫、點陣、字型輪廓）與靜態層快取 |
+| `src/gdip_util.h` | GDI+ 共用工具（`Col`、`RoundRectPath`） |
 | `src/timer_core.h` | 純邏輯狀態機（開始／暫停／重設／tick），以 `GetTickCount64()` 絕對結束時間計算 |
 | `src/contrast.h` | WCAG 相對亮度與對比度計算 |
 | `src/theme.h` | 10 組主題色票、主題查找、衍生色盤 `Palette`（`MakePalette`、`Ink`） |
 | `src/xmlcfg.h/.cpp` | 輕量 XML 產生與解析（含跳脫／反跳脫、UTF-8），無外部 DLL |
-| `tests/test_core.cpp` | 單元測試（XML、對比度、計時） |
+| `tests/test_core.cpp` | 單元測試（XML、對比度、計時、數字風格資料） |
+| `tests/test_digits.cpp` | 數字風格離螢幕繪製測試與 PNG 樣張 |
 | `build.bat` | MSVC 建置，輸出 `build\` |
 
 ## 要點
@@ -22,3 +26,6 @@
 - 畫面一次只顯示選取的一組（下拉選單）；四組各自保有輸入框與狀態，非選取者隱藏但持續計時。
 - 設定：關閉視窗時寫入；啟動讀取，失敗則預設值並重建。以暫存檔＋`MoveFileEx` 原子取代。
 - 環境檢查：啟動時確認 Consolas 存在，缺少則提示並改用 Courier New。
+- 數字風格：`digit` 為 0 時沿用原本的文字繪製；1–20 由 `DrawDigits` 繪製，每個字元畫在預先算好的格位，不整串繪字。
+- 靜態層快取：面板與未點亮元件畫在一張點陣圖，僅在風格、尺寸或顏色改變時重建；`DigitReleaseCache` 必須在 `GdiplusShutdown` 之前呼叫。
+- 明暗規則：數字的高光只往 `inkPole`、數字後方的陰影只往 `surfPole`，對比度不會低於套用前檢查值；繪製程式不寫死顏色。

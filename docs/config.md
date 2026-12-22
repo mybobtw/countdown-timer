@@ -6,6 +6,7 @@
 <config version="3">
   <window x="100" y="100" width="720" height="560" fullscreen="0"/>
   <theme name="清爽辦公（淺）"/>
+  <digits style="1"/>
   <display foreground="#FFFFFF" background="#0F1E36"/>
   <sound mute="0"/>
   <counters count="4" active="1">
@@ -21,7 +22,8 @@
 | `window@width,height` | 視窗尺寸（像素） | 200–20000 |
 | `window@fullscreen` | 全螢幕（儲存的 x,y,width,height 為還原後的視窗） | 0/1 |
 | `theme@name` | 佈景主題名稱；缺少或未知時用預設 | 10 組主題名稱 |
-| `display@foreground/background` | 自訂數字色／底色（`#RRGGBB`）；未自訂時省略，跟隨主題 | |
+| `digits@style` | 數字顯示風格代碼；缺少或超出範圍表示跟隨主題（預設） | 1–20 |
+| `display@foreground/background` | 自訂數字色／底色（`#RRGGBB`）；與主題（指定風格時為風格數字色）預設相同時省略 | |
 | `sound@mute` | 靜音 | 0/1 |
 | `counters@count` | 啟用組數（預設 4） | 1–4 |
 | `counters@active` | 目前顯示的組別（1 起算） | 1–4 |

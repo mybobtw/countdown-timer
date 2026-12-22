@@ -35,7 +35,7 @@ build\obj\stamp.exe >build\obj\version.h
 if errorlevel 1 goto fail
 rc /nologo /i build\obj /fo build\obj\app.res src\app.rc
 if errorlevel 1 goto fail
-cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
+cl %CF% /Fo:build\obj\ /Fe:%OUT% src\main.cpp src\xmlcfg.cpp src\digit_render.cpp build\obj\app.res /link /SUBSYSTEM:WINDOWS /MACHINE:X64
 if errorlevel 1 goto fail
 if not defined SIGN_SHA1 goto nosign
 set "SIGNTOOL="
@@ -61,6 +61,10 @@ exit /b 0
 cl %CF% /Fo:build\obj\ /Fe:build\test_core.exe tests\test_core.cpp src\xmlcfg.cpp /link /MACHINE:X64
 if errorlevel 1 goto fail
 build\test_core.exe
+if not "%errorlevel%"=="0" goto fail
+cl %CF% /Fo:build\obj\ /Fe:build\test_digits.exe tests\test_digits.cpp src\digit_render.cpp /link /MACHINE:X64
+if errorlevel 1 goto fail
+build\test_digits.exe %2
 exit /b %errorlevel%
 :novs
 echo [error] MSVC x64 toolchain not found. Install:

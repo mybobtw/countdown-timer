@@ -62,7 +62,11 @@ std::string ConfigToXml(const Config& g) {
     x += b;
     const Theme& t = kThemes[g.theme >= 0 && g.theme < kThemeCount ? g.theme : 0];
     x += "  <theme name=\"" + XmlEscape(WideToUtf8(t.name)) + "\"/>\n";
-    if (g.fg != t.text || g.bg != t.bg)  // 只有自訂顏色時才寫入
+    if (g.digit >= 1 && g.digit <= kDigitStyleCount) {  // 預設（跟隨主題）不寫入
+        snprintf(b, sizeof b, "  <digits style=\"%d\"/>\n", g.digit);
+        x += b;
+    }
+    if (g.fg != DigitDefaultFg(g.theme, g.digit) || g.bg != t.bg)  // 只有自訂顏色時才寫入
         x += "  <display foreground=\"" + HexOf(g.fg) + "\" background=\"" + HexOf(g.bg) + "\"/>\n";
     snprintf(b, sizeof b, "  <sound mute=\"%d\"/>\n  <counters count=\"%d\" active=\"%d\">\n", g.mute ? 1 : 0, g.count, g.active + 1);
     x += b;
@@ -228,7 +232,9 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
         known = idx >= 0;
         if (known) g.theme = idx;  // 未知名稱維持預設主題
     }
-    g.fg = kThemes[g.theme].text;
+    const int ds = GetInt(Child(root, "digits"), "style", 0, 0, kDigitStyleCount + 1);
+    g.digit = ds <= kDigitStyleCount ? ds : 0;  // 超出範圍視為跟隨主題
+    g.fg = DigitDefaultFg(g.theme, g.digit);
     g.bg = kThemes[g.theme].bg;
     if (const Node* d = Child(root, "display")) {
         // 無 <theme> 的舊檔：以舊版預設色為基準，仍是舊預設色就改跟隨主題

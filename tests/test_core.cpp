@@ -1,6 +1,8 @@
 // test_core.cpp - 單元測試：XML 讀寫、WCAG 對比度、計時狀態機
 // 作者：嘸用  GitHub: https://github.com/mybobtw
 #include <cstdio>
+#include <utility>
+#include <vector>
 #include "../src/timer_core.h"
 #include "../src/contrast.h"
 #include "../src/xmlcfg.h"
@@ -120,6 +122,71 @@ int main() {
     // 舊版設定檔的自訂顏色成對保留
     { Config r; CHECK(XmlToConfig("<config version=\"3\"><display foreground=\"#FFFFFF\" background=\"#0F1E36\"/></config>", r));
       CHECK(r.fg == RGB(255, 255, 255) && r.bg == RGB(15, 30, 54)); }
+
+    // 數字風格：20 組資料、名稱唯一、主題索引有效、預設對比度
+    CHECK(kDigitStyleCount == 20);
+    {
+        static const COLORREF spec[kDigitStyleCount] = {  // 第 8、11、17 組規格未指定顏色（填 0）
+            HEXRGB(0x00FF00), HEXRGB(0x00E5FF), HEXRGB(0xFFB800), HEXRGB(0xFF6B00), HEXRGB(0x00BFFF), HEXRGB(0xFF5500),
+            HEXRGB(0xFFFFFF), 0, HEXRGB(0x39FF14), HEXRGB(0x00F0FF), 0, HEXRGB(0xFF4D00), HEXRGB(0xE6C229), HEXRGB(0xFF9900),
+            HEXRGB(0x00FFCC), HEXRGB(0x20FF40), 0, HEXRGB(0xE0FFFF), HEXRGB(0x00FF66), HEXRGB(0x0099FF)};
+        for (int i = 0; i < kDigitStyleCount; i++) {
+            const DigitStyle& st = kDigitStyles[i];
+            CHECK(st.name && *st.name);
+            for (int j = 0; j < i; j++) CHECK(wcscmp(st.name, kDigitStyles[j].name) != 0);
+            CHECK(st.theme >= 0 && st.theme < kThemeCount);
+            CHECK(WcagContrast(st.fg, st.bg) >= 4.5);
+            if (i != 7 && i != 10 && i != 16) CHECK(st.fg == spec[i]);
+            // 風格配相配主題：往返且不寫 <display>
+            Config s; s.digit = i + 1; s.theme = st.theme; s.fg = st.fg; s.bg = kThemes[st.theme].bg;
+            const std::string sx = ConfigToXml(s);
+            CHECK(sx.find("<display") == std::string::npos && sx.find("<digits style=") != std::string::npos);
+            Config r; CHECK(XmlToConfig(sx, r) && r.digit == i + 1 && r.theme == st.theme && r.fg == st.fg && r.bg == s.bg);
+        }
+    }
+    {  // 手動換主題、自訂顏色皆需保留
+        Config s; s.digit = 5; s.theme = 0; s.fg = kDigitStyles[4].fg; s.bg = kThemes[0].bg;
+        Config r; CHECK(XmlToConfig(ConfigToXml(s), r) && r.digit == 5 && r.theme == 0 && r.fg == s.fg && r.bg == s.bg);
+        s.fg = RGB(1, 2, 3); s.bg = RGB(250, 250, 250);
+        CHECK(XmlToConfig(ConfigToXml(s), r) && r.digit == 5 && r.theme == 0 && r.fg == s.fg && r.bg == s.bg);
+    }
+    {  // 預設不寫 <digits>；缺少或無效值一律為 0
+        Config n; CHECK(ConfigToXml(n).find("<digits") == std::string::npos);
+        Config r; r.digit = 3;
+        CHECK(XmlToConfig("<config version=\"3\"><theme name=\"nope\"/></config>", r) && r.digit == 0 && r.fg == kThemes[r.theme].text);
+        for (const char* v : {"0", "-3", "21", "99", "abc"}) {
+            r.digit = 3;
+            CHECK(XmlToConfig(std::string("<config version=\"3\"><digits style=\"") + v + "\"/></config>", r));
+            CHECK(r.digit == 0 && r.fg == kThemes[0].text);
+        }
+    }
+    // 數字底色
+    CHECK(DigitSurface(0, 0, kThemes[0].bg) == kThemes[0].bg);
+    CHECK(DigitSurface(7, 1, kThemes[7].bg) == kDigitStyles[0].bg);
+    CHECK(DigitSurface(7, 1, RGB(1, 2, 3)) == RGB(1, 2, 3));
+    for (const Theme& th : kThemes) CHECK(th.bg != RGB(0, 0, 0) && th.bg != RGB(255, 255, 255));
+    // 明暗推導不得降低對比度
+    {
+        std::vector<std::pair<COLORREF, COLORREF>> pairs = {{RGB(0, 0, 0), RGB(255, 255, 255)}, {RGB(255, 255, 255), RGB(0, 0, 0)},
+                                                            {HEXRGB(0x767676), RGB(255, 255, 255)}};
+        for (const DigitStyle& st : kDigitStyles) pairs.push_back({st.fg, st.bg});
+        for (const auto& pr : pairs) {
+            const DigitInk k = MakeInk(pr.first, pr.second);
+            const double base = WcagContrast(pr.first, pr.second);
+            for (int p = 0; p <= 100; p += 5)
+                CHECK(WcagContrast(k.Hot(p), k.surface) >= base && WcagContrast(k.fg, k.Deep(p)) >= base);
+        }
+    }
+    // 固定格位版面
+    for (const DigitStyle& st : kDigitStyles) {
+        const DigitCells a1 = DigitLayout(0, 0, 632, 262, st.aspect, st.gap, st.colon);
+        const DigitCells a2 = DigitLayout(0, 0, 1264, 524, st.aspect, st.gap, st.colon);
+        CHECK(a1.y >= 0 && a1.y + a1.h <= 262 && a1.x[0] >= 0 && a1.x[7] + a1.w <= 632);
+        for (int i : {0, 3, 6}) CHECK(std::fabs(a1.x[i + 1] - a1.x[i] - (a1.w + st.gap * a1.h)) < 0.01f);
+        CHECK(std::fabs(a2.h - 2 * a1.h) < 0.01f && std::fabs(a2.w - 2 * a1.w) < 0.01f && std::fabs(a2.y - 2 * a1.y) < 0.01f);
+        CHECK(std::fabs(a2.colonW - 2 * a1.colonW) < 0.01f);
+        for (int i = 0; i < 8; i++) CHECK(std::fabs(a2.x[i] - 2 * a1.x[i]) < 0.01f);
+    }
 
     printf(fails ? "FAILED: %d\n" : "ALL PASSED\n", fails);
     return fails ? 1 : 0;

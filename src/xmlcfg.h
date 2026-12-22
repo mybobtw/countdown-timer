@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <string>
 #include "theme.h"
+#include "digit_style.h"
 
 static const int kMaxCounters = 4;  // 內建／最多同時 4 組：2、5、10、15 分鐘
 
@@ -21,6 +22,7 @@ struct Config {
     int count = 4;                       // 1..4（預設內建 4 組）
     int active = 0;                      // 目前顯示的組別 0..3
     int theme = 0;                       // kThemes 索引；XML 以主題名稱儲存
+    int digit = 0;                       // 數字風格：0 = 跟隨主題，1..20 = 風格代碼
     COLORREF fg = kThemes[0].text;       // 數字色（預設跟隨主題，可自訂）
     COLORREF bg = kThemes[0].bg;         // 背景色（預設跟隨主題，可自訂）
     CounterCfg c[kMaxCounters];
