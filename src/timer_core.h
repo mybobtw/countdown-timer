@@ -38,6 +38,12 @@ inline void CtrSetTime(CounterState& c, tick_t ms) {
     c.setMs = ms;
     if (!c.running && !c.paused) c.remainMs = ms;
 }
+// 空白鍵：執行中 → 暫停；否則開始（已歸零則先重設再開始）
+inline void CtrToggle(CounterState& c, tick_t now) {
+    if (c.running) { CtrPause(c, now); return; }
+    if (c.remainMs == 0 && c.setMs > 0) CtrReset(c);
+    CtrStart(c, now);
+}
 // 回傳 true 代表「剛好」歸零（僅回傳一次）
 inline bool CtrTick(CounterState& c, tick_t now) {
     if (!c.running) return false;

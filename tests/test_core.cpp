@@ -71,6 +71,16 @@ int main() {
     CHECK(c.remainMs == 5000);
     CHECK(CtrDisplaySec(c, 0) == 5);
 
+    // 空白鍵切換：開始 → 暫停 → 繼續 → 歸零後再按重新開始
+    { CounterState t; CtrSetTime(t, 5000);
+      CtrToggle(t, 1000); CHECK(t.running);
+      CtrToggle(t, 3000); CHECK(!t.running && t.paused && t.remainMs == 3000);
+      CtrToggle(t, 4000); CHECK(t.running && t.endTick == 7000);
+      CHECK(CtrTick(t, 7000));
+      CtrToggle(t, 8000); CHECK(t.running && t.endTick == 13000);
+      CounterState z; CtrToggle(z, 0); CHECK(!z.running);  // 未設定時間不啟動
+    }
+
     printf(fails ? "FAILED: %d\n" : "ALL PASSED\n", fails);
     return fails ? 1 : 0;
 }

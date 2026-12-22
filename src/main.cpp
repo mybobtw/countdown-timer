@@ -472,6 +472,7 @@ static void Create(HWND h) {
     for (int i = 0; i < kMaxCounters; i++) { ReadTime(i); CtrReset(A.st[i]); }
     A.ready = true;
     RefreshCombo(true);
+    SetFocus(h);  // 初始焦點放在主視窗，空白鍵可直接開始／暫停
     DoLayout();
     SetTimer(h, TIMER_ID, 100, nullptr);
     A.introStart = GetTickCount64();
@@ -517,6 +518,19 @@ static void RemoveCurrent() {
     RefreshCombo(true); DoLayout();
 }
 
+static bool InTextInput() {  // 焦點在輸入框（含下拉選單的文字框）時，空白鍵應照常輸入文字
+    HWND f = GetFocus();
+    if (!f) return false;
+    wchar_t cls[16] = {};
+    GetClassNameW(f, cls, 16);
+    return _wcsicmp(cls, L"Edit") == 0 || _wcsicmp(cls, L"ComboBox") == 0;
+}
+static void ToggleCurrent() {  // 空白鍵：開始／暫停目前顯示的組別
+    CtrToggle(A.st[Cur()], GetTickCount64());
+    RefreshCombo();
+    InvalidateRect(A.hwnd, nullptr, FALSE);
+}
+
 static void OnCommand(int id, int code) {
     if (id == ID_SEL) {
         if (code == CBN_EDITCHANGE) {  // 在下拉選單直接改名：同步到該組名稱
@@ -529,7 +543,7 @@ static void OnCommand(int id, int code) {
             MakeUnique(Cur()); RefreshCombo(true);
         } else if (code == CBN_SELCHANGE) {
             int s = (int)SendMessageW(A.sel, CB_GETCURSEL, 0, 0);
-            if (s >= 0 && s < A.cfg.count) { MakeUnique(Cur()); A.cfg.active = s; RefreshCombo(true); DoLayout(); }
+            if (s >= 0 && s < A.cfg.count) { MakeUnique(Cur()); A.cfg.active = s; RefreshCombo(true); DoLayout(); SetFocus(A.hwnd); }
         }
         return;
     }
@@ -578,6 +592,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_COMMAND: OnCommand(LOWORD(w), HIWORD(w)); return 0;
     case WM_DRAWITEM: DrawBtn((const DRAWITEMSTRUCT*)l); return TRUE;
     case WM_ERASEBKGND: return 1;
+    case WM_LBUTTONDOWN: SetFocus(h); return 0;  // 點空白處取得焦點，空白鍵才能開始／暫停
     case WM_PAINT: Paint(); return 0;
     case WM_SIZE: DoLayout(); return 0;
     case WM_TIMER: {
@@ -667,6 +682,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (A.cfg.fullscreen) SetFullscreen(true);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+        if (m.message == WM_KEYDOWN && m.wParam == VK_SPACE && !InTextInput()) {  // 空白鍵：開始／暫停（忽略按住連發）
+            if (!(m.lParam & (1 << 30))) ToggleCurrent();
+            continue;
+        }
+        if (m.message == WM_KEYDOWN && m.wParam == VK_RETURN && InTextInput()) { SetFocus(A.hwnd); continue; }  // Enter 確認輸入並離開輸入框
         if (m.message == WM_KEYDOWN && (m.wParam == VK_F11 || (m.wParam == VK_ESCAPE && g_full))) {  // F11 切換、Esc 離開
             SetFullscreen(m.wParam == VK_F11 ? !g_full : false);
             continue;
