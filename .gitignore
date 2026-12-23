@@ -4,4 +4,5 @@ build/
 *.ilk
 *.tmp
 config.xml
+timer.xml
 assets/logo_source.png

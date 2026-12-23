@@ -13,7 +13,7 @@ Win32 / GDI 多組倒數計時器，MSVC x64，`/MT` 靜態連結，單一免安
 - 預設風格的數字（Consolas）與版面隨視窗等比例縮放；雙重緩衝；最小視窗尺寸限制；高 DPI（Per-Monitor V2）
 - 自訂數字色／背景色，套用前以 WCAG 檢查對比度 ≥ 4.5:1，不足可一鍵切換黑／白或取消
 - 歸零時只播放一次 `MessageBeep`，可靜音；可全螢幕顯示（按鈕或 F11 切換，Esc 離開）
-- 「儲存」按鈕可隨時寫入設定；全螢幕時隱藏工具列第二列。設定存於執行檔同目錄 `config.xml`（UTF-8），損毀或不存在時自動重建預設值；無法讀取時提示且不覆蓋原檔
+- 「儲存」按鈕可隨時寫入設定；全螢幕時隱藏工具列第二列。設定存於執行檔同目錄、與執行檔同主檔名的 `.xml`（`timer.exe` 即 `timer.xml`，UTF-8），損毀或不存在時自動重建預設值（不存在且有舊版 `config.xml` 時沿用其設定）；無法讀取時提示且不覆蓋原檔
 
 ## 建置
 需 Visual Studio Build Tools（含 C++ x64）。缺少時安裝：
@@ -30,7 +30,7 @@ build.bat test     :: 編譯並執行單元測試與繪製測試（全過 exit c
 ## 文件
 - [需求規格與實作對照](docs/spec.md)
 - [架構](docs/architecture.md)
-- [config.xml 欄位](docs/config.md)
+- [設定檔欄位](docs/config.md)
 - [操作說明](docs/usage.md)
 - [變更紀錄](docs/changelog.md)
 - [提示詞彙整](docs/prompts.md)

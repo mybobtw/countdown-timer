@@ -810,7 +810,10 @@ static void OnCommand(int id, int code) {
             A.noAutoSave = false;  // 使用者已主動覆蓋，恢復自動存檔
             SetWindowTextW(A.save, L"已儲存");
             SetTimer(A.hwnd, TIMER_SAVED, 1500, nullptr);
-        } else MessageBoxW(A.hwnd, L"無法寫入 config.xml，請確認資料夾可寫入。", L"儲存失敗", MB_OK | MB_ICONERROR);
+        } else {
+            const std::wstring msg = L"無法寫入 " + A.cfgPath.substr(A.cfgPath.find_last_of(L'\\') + 1) + L"，請確認資料夾可寫入。";
+            MessageBoxW(A.hwnd, msg.c_str(), L"儲存失敗", MB_OK | MB_ICONERROR);
+        }
         break;
     case ID_ADD: AddCounter(); break;
     case ID_DEL: RemoveCurrent(); break;
@@ -903,16 +906,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::wstring dir = exe;
     dir.erase(dir.find_last_of(L'\\') + 1);
-    A.cfgPath = dir + L"config.xml";
-    const CfgLoad load = LoadConfigFile(A.cfgPath, A.cfg);  // 非 Ok 時 cfg 維持預設值
+    A.cfgPath = ConfigPathForExe(exe);
+    const CfgLoad load = LoadConfigOrLegacy(A.cfgPath, dir + L"config.xml", A.cfg);  // 非 Ok 時 cfg 維持預設值
     if (load == CfgLoad::Rebuild) {  // 不存在或損毀：以預設值重建
         SaveConfigFile(A.cfgPath, A.cfg);
     } else if (load == CfgLoad::Unreadable) {  // 暫時無法讀取：保留原檔
         A.noAutoSave = true;
-        MessageBoxW(nullptr,
-            L"無法讀取 config.xml，本次使用預設值。\n\n"
-            L"關閉程式時不會自動儲存；按「儲存」則會覆蓋原設定檔。",
-            L"設定檔無法讀取", MB_OK | MB_ICONWARNING);
+        const std::wstring msg = L"無法讀取設定檔，本次使用預設值。\n\n"
+            L"關閉程式時不會自動儲存；按「儲存」則會寫入 " + A.cfgPath.substr(dir.size()) + L"（若該檔已存在會被覆蓋）。";
+        MessageBoxW(nullptr, msg.c_str(), L"設定檔無法讀取", MB_OK | MB_ICONWARNING);
     }
 
     WNDCLASSW wc = {};

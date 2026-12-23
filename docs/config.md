@@ -1,6 +1,8 @@
-# config.xml 欄位
+# 設定檔欄位
 
-位置：執行檔同目錄，UTF-8。
+位置：執行檔同目錄，檔名與執行檔主檔名相同、副檔名 `.xml`（`timer.exe` 即 `timer.xml`；執行檔改名時設定檔名跟著改），UTF-8。
+
+舊版相容：該檔不存在時讀取同目錄的 `config.xml`，讀取成功即另存為新檔名；`config.xml` 不修改、不改名、不刪除。`config.xml` 存在但無法讀取時，不建立新檔。新檔已存在（含損毀）時一律不讀 `config.xml`。
 
 ```xml
 <config version="3">

@@ -1,4 +1,4 @@
-// xmlcfg.h - config.xml 讀寫（輕量純 C++ 實作，無外部 DLL）
+// xmlcfg.h - 設定檔（XML）讀寫（輕量純 C++ 實作，無外部 DLL）
 // 作者：嘸用  GitHub: https://github.com/mybobtw
 // 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
 #pragma once
@@ -53,6 +53,10 @@ std::string ConfigToXml(const Config& cfg);                    // UTF-8
 bool XmlToConfig(const std::string& xml, Config& cfg);        // 格式損毀回傳 false（cfg 不變）
 CfgLoad LoadConfigFile(const std::wstring& path, Config& cfg);  // 僅 Ok 時變更 cfg
 bool SaveConfigFile(const std::wstring& path, const Config& cfg);
+// 設定檔路徑：與執行檔同目錄、同主檔名，副檔名為 .xml
+std::wstring ConfigPathForExe(const std::wstring& exePath);
+// 讀取 path；該檔不存在時改讀舊版 legacy，成功即另存為 path（legacy 不更動）
+CfgLoad LoadConfigOrLegacy(const std::wstring& path, const std::wstring& legacy, Config& cfg);
 std::string XmlEscape(const std::string& s);
 std::wstring Utf8ToWide(const std::string& s);
 std::string WideToUtf8(const std::wstring& s);

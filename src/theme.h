@@ -9,7 +9,7 @@
 #define HEXRGB(v) RGB(((v) >> 16) & 255, ((v) >> 8) & 255, (v) & 255)
 
 struct Theme {
-    const wchar_t* name;  // 同時是 config.xml 儲存的值與選單文字
+    const wchar_t* name;  // 同時是設定檔儲存的值與選單文字
     bool dark;
     COLORREF bg, card, border;
     int borderPct;        // 邊框色疊在卡片上的不透明度（%）

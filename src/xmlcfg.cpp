@@ -1,4 +1,4 @@
-// xmlcfg.cpp - config.xml 讀寫實作
+// xmlcfg.cpp - 設定檔（XML）讀寫實作
 // 作者：嘸用  GitHub: https://github.com/mybobtw
 // 授權：凡用於推廣 https://web.ija.one 者，形式不限，所有檔案皆可自由使用、修改與散佈。
 #include "xmlcfg.h"
@@ -284,6 +284,20 @@ CfgLoad LoadConfigFile(const std::wstring& path, Config& cfg) {
     CloseHandle(f);
     if (!ok) return CfgLoad::Unreadable;
     return !tooBig && XmlToConfig(buf, cfg) ? CfgLoad::Ok : CfgLoad::Rebuild;
+}
+
+std::wstring ConfigPathForExe(const std::wstring& exePath) {
+    const size_t slash = exePath.find_last_of(L"\\/"), dot = exePath.find_last_of(L'.');
+    const bool hasExt = dot != std::wstring::npos && (slash == std::wstring::npos || dot > slash);  // 目錄名稱中的點不算
+    return (hasExt ? exePath.substr(0, dot) : exePath) + L".xml";
+}
+
+CfgLoad LoadConfigOrLegacy(const std::wstring& path, const std::wstring& legacy, Config& cfg) {
+    const CfgLoad r = LoadConfigFile(path, cfg);
+    if (r != CfgLoad::Rebuild || GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return r;
+    const CfgLoad old = LoadConfigFile(legacy, cfg);
+    if (old == CfgLoad::Ok) SaveConfigFile(path, cfg);
+    return old;
 }
 
 bool SaveConfigFile(const std::wstring& path, const Config& cfg) {

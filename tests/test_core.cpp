@@ -74,6 +74,75 @@ int main() {
     DeleteFileW(L"test_config.tmp.xml");
     CHECK(LoadConfigFile(L"no_such_file.xml", e) == CfgLoad::Rebuild);
     CHECK(LoadConfigFile(L"no_such_dir\\no_such_file.xml", e) == CfgLoad::Rebuild);
+    // 設定檔名與執行檔主檔名相同
+    CHECK(ConfigPathForExe(L"C:\\app\\timer.exe") == L"C:\\app\\timer.xml");
+    CHECK(ConfigPathForExe(L"C:\\app\\my.timer.EXE") == L"C:\\app\\my.timer.xml");
+    CHECK(ConfigPathForExe(L"C:\\v1.0\\timer") == L"C:\\v1.0\\timer.xml");
+    CHECK(ConfigPathForExe(L"C:\\工具\\倒數計時.exe") == L"C:\\工具\\倒數計時.xml");
+    // 新設定檔不存在時沿用舊版 config.xml
+    {
+        const wchar_t* np = L"test_new.tmp.xml";
+        const wchar_t* op = L"test_old.tmp.xml";
+        auto exists = [](const wchar_t* p) { return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; };
+        auto write = [](const wchar_t* p, const std::string& body) {
+            HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            DWORD wr = 0;
+            CHECK(h != INVALID_HANDLE_VALUE && WriteFile(h, body.data(), (DWORD)body.size(), &wr, nullptr) && wr == body.size());
+            CloseHandle(h);
+        };
+        auto read = [](const wchar_t* p) {
+            std::string s(1 << 16, '\0');
+            HANDLE h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            DWORD rd = 0;
+            CHECK(h != INVALID_HANDLE_VALUE && ReadFile(h, &s[0], (DWORD)s.size(), &rd, nullptr));
+            CloseHandle(h);
+            s.resize(rd);
+            return s;
+        };
+        auto lock = [](const wchar_t* p) {  // 獨占開啟
+            HANDLE h = CreateFileW(p, GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            CHECK(h != INVALID_HANDLE_VALUE);
+            return h;
+        };
+        DeleteFileW(np); DeleteFileW(op);
+        { Config u; u.count = 2; CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Rebuild && u.count == 2 && !exists(np)); }
+        Config old; old.count = 3;
+        CHECK(SaveConfigFile(op, old));
+        const std::string oldBody = read(op);
+        {   // 舊檔被鎖定：不可建立新檔
+            HANDLE h = lock(op);
+            Config u; u.count = 2;
+            CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Unreadable && u.count == 2 && !exists(np));
+            CloseHandle(h);
+        }
+        {   // 搬移後舊檔原封不動
+            Config u;
+            CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Ok && u.count == 3 && exists(np) && read(op) == oldBody);
+            Config v; CHECK(LoadConfigFile(np, v) == CfgLoad::Ok && v.count == 3);
+        }
+        {   // 新檔優先
+            Config n; n.count = 1; CHECK(SaveConfigFile(np, n));
+            Config u; CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Ok && u.count == 1);
+        }
+        {   // 新檔被鎖定：不改讀舊檔
+            HANDLE h = lock(np);
+            Config u; u.count = 2;
+            CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Unreadable && u.count == 2);
+            CloseHandle(h);
+        }
+        {   // 新檔損毀：不改讀舊檔
+            write(np, "<config>");
+            Config u; u.count = 2;
+            CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Rebuild && u.count == 2);
+        }
+        {   // 舊檔損毀
+            DeleteFileW(np);
+            write(op, "<config>");
+            Config u; u.count = 2;
+            CHECK(LoadConfigOrLegacy(np, op, u) == CfgLoad::Rebuild && u.count == 2 && !exists(np) && read(op) == "<config>");
+        }
+        DeleteFileW(np); DeleteFileW(op);
+    }
     // 對比度
     CHECK(WcagContrast(RGB(0, 0, 0), RGB(255, 255, 255)) > 20.9);
     CHECK(WcagContrast(RGB(255, 209, 102), RGB(15, 30, 54)) >= 4.5);  // 預設琥珀黃 / 海軍藍
