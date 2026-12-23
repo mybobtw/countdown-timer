@@ -37,6 +37,35 @@ build.bat test     :: 編譯並執行單元測試與繪製測試（全過 exit c
 - [驗證下載的 timer.exe（SHA-256）](docs/verify.md)
 - [數位簽章](docs/signing.md)
 
+## 最新版本 20261223_081059
+[下載](https://github.com/mybobtw/countdown-timer/releases/tag/v20261223_081059)
+
+### 檔案資訊
+| 項目 | 內容 |
+|---|---|
+| 檔名 | `timer.exe` |
+| 大小 | 511,304 bytes |
+| 平台 | Windows x64 |
+| 產品名稱／描述 | `Countdown Timer` |
+| 檔案版本／產品版本 | `20261223_081059` |
+
+### SHA-256
+```
+622012a11212059adb44a6a12d53e0f9f2d75d69940f18e3f740324008bc3bea
+```
+驗證方式見 [docs/verify.md](docs/verify.md)。
+
+### 簽章資訊
+| 項目 | 內容 |
+|---|---|
+| 類型 | Authenticode，自簽憑證 |
+| 簽署者 | `CN=Countdown Timer (self-signed)` |
+| 指紋 | `35BA180EAF77158CE64F2B3770A97A70E9DF843D` |
+| 有效期限 | 2026-12-22 至 2031-12-22 |
+| 時間戳記 | 無 |
+
+自簽憑證不受 Windows 信任，SmartScreen 可能警告。公開憑證：[certs/timer-selfsigned.cer](certs/timer-selfsigned.cer)。
+
 ## 版權與授權
 - 作者：嘸用
 - GitHub：https://github.com/mybobtw
