@@ -28,6 +28,7 @@ rem Version stamp YYYYMMDD_HHMMSS (local time). A generated C helper keeps it lo
 >>build\obj\stamp.c echo int main(void){time_t t=time(0);struct tm m;int y,o,d,h,n,s;localtime_s(^&m,^&t);
 >>build\obj\stamp.c echo y=m.tm_year+1900;o=m.tm_mon+1;d=m.tm_mday;h=m.tm_hour;n=m.tm_min;s=m.tm_sec;
 >>build\obj\stamp.c echo printf("#define VER_NUM %%d,%%d,%%d,%%d\n",y,o*100+d,h*100+n,s);
+>>build\obj\stamp.c echo printf("#define VER_DOT %%c%%d.%%d.%%d.%%d%%c\n",34,y,o*100+d,h*100+n,s,34);
 >>build\obj\stamp.c echo printf("#define VER_STR %%c%%04d%%02d%%02d_%%02d%%02d%%02d%%c\n",34,y,o,d,h,n,s,34);return 0;}
 cl /nologo /W4 /Fo:build\obj\ /Fe:build\obj\stamp.exe build\obj\stamp.c >nul
 if errorlevel 1 goto fail

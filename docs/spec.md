@@ -5,7 +5,7 @@
 - 建置僅用批次檔 `build.bat`，輸出至 `build\`；不使用 PowerShell。
 - `.md` 文件（除根目錄 `README.md`、`AGENTS.md`）放在 `docs\`；檔名一律小寫。
 - 設定存於執行檔同目錄、與執行檔同主檔名的 `.xml`（`timer.exe` 即 `timer.xml`，UTF-8；不存在時沿用舊版 `config.xml`），不寫登錄檔、不用 `.ini`；XML 為自行實作的輕量讀寫，無外部 DLL。
-- `timer.exe` 內嵌 VERSIONINFO：檔案版本與產品版本字串為建置時間 `YYYYMMDD_HHMMSS`（本機時間），數值版本為 `年.月日.時分.秒`；`build.bat` 以臨時編譯的小程式取得時間，不受地區設定影響。輸出檔名固定。
+- `timer.exe` 內嵌 VERSIONINFO：產品版本字串為建置時間 `YYYYMMDD_HHMMSS`（本機時間），檔案版本字串與數值版本為 `年.月日.時分.秒`；另含檔案描述「倒數計時器」、產品名稱 `timer`、著作權與原始檔名，語言為繁體中文；`build.bat` 以臨時編譯的小程式取得時間，不受地區設定影響。輸出檔名固定。
 - 提交訊息為英文 Conventional Commits；每次異動需有測試並實際執行。
 
 ## 功能

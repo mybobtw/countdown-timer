@@ -25,7 +25,7 @@ build.bat          :: 產出 build\timer.exe
 build.bat test     :: 編譯並執行單元測試與繪製測試（全過 exit code 0）
 ```
 
-`timer.exe` 的檔案版本為建置時間 `YYYYMMDD_HHMMSS`。簽章方式見[數位簽章](docs/signing.md)。
+`timer.exe` 的產品版本為建置時間 `YYYYMMDD_HHMMSS`，檔案版本為 `年.月日.時分.秒`。簽章方式見[數位簽章](docs/signing.md)。
 
 ## 文件
 - [需求規格與實作對照](docs/spec.md)
