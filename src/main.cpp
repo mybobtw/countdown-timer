@@ -185,7 +185,7 @@ static void MakeFont() {
     for (int k = 0; k < 6; k++) if (A.gb[k]) SendMessageW(A.gb[k], WM_SETFONT, (WPARAM)A.ui, TRUE);
     if (A.save) SendMessageW(A.save, WM_SETFONT, (WPARAM)A.ui, TRUE);
     if (A.sel) {
-        SendMessageW(A.sel, CB_LIMITTEXT, 12, 0);
+        SendMessageW(A.sel, CB_LIMITTEXT, kMaxLabel, 0);
         SendMessageW(A.sel, WM_SETFONT, (WPARAM)A.ui, TRUE);
         SendMessageW(A.sel, CB_SETITEMHEIGHT, (WPARAM)-1, S(28));
         SendMessageW(A.sel, CB_SETITEMHEIGHT, 0, S(28));
@@ -244,7 +244,7 @@ static void MakeUnique(int i) {  // 名稱不可空白、不可重複，重複�
     s = b == std::wstring::npos ? L"" : s.substr(b, e - b + 1);
     if (s.empty()) s = PresetLabel(i);
     std::wstring base = s;
-    for (int n = 2; LabelUsed(s, i) && n < 100; n++) s = base + L" (" + std::to_wstring(n) + L")";
+    for (int n = 2; LabelUsed(s, i) && n < 100; n++) s = NumberedLabel(base, n);
     if (s != Label(i)) SetWindowTextW(A.ctl[i][K_LABEL], s.c_str());
 }
 static void UpdateToggleText() {
@@ -648,7 +648,7 @@ static void Create(HWND h) {
             if (k <= K_S) {
                 DWORD st = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | (k == K_LABEL ? 0 : (ES_NUMBER | ES_CENTER));
                 A.ctl[i][k] = CreateWindowExW(0, L"EDIT", L"", st, 0, 0, 10, 10, h, id, nullptr, nullptr);
-                SendMessageW(A.ctl[i][k], EM_SETLIMITTEXT, k == K_LABEL ? 12 : 2, 0);
+                SendMessageW(A.ctl[i][k], EM_SETLIMITTEXT, k == K_LABEL ? kMaxLabel : 2, 0);
             } else {
                 static const wchar_t* t[3] = {L"開始", L"暫停", L"重設"};
                 A.ctl[i][k] = CreateWindowW(L"BUTTON", t[k - K_START], WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 10, 10, h, id, nullptr, nullptr);

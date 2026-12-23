@@ -91,6 +91,14 @@ int main() {
       CounterState z; CtrStart(z, 1000); CHECK(!z.running && z.remainMs == 0);
     }
 
+    // 重複名稱加序號：總長不超過上限，不切開代理字元對
+    CHECK(NumberedLabel(L"ab", 2) == L"ab (2)");
+    CHECK(NumberedLabel(L"12345678", 2) == L"12345678 (2)");
+    CHECK(NumberedLabel(L"123456789012", 2) == L"12345678 (2)");
+    CHECK(NumberedLabel(L"123456789012", 10) == L"1234567 (10)");
+    CHECK(NumberedLabel(L"1234567\xD83D\xDE00zz", 2) == L"1234567 (2)");        // 邊界落在代理字元對中間
+    CHECK(NumberedLabel(L"123456\xD83D\xDE00zz", 2) == L"123456\xD83D\xDE00 (2)");  // 代理字元對完整保留
+
     // 佈景主題：查表與預設
     CHECK(kThemeCount == 10);
     CHECK(FindTheme(L"清爽辦公（淺）") == 0 && FindTheme(L"暖炭琥珀（深）") == 9);

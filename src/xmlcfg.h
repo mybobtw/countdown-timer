@@ -8,6 +8,18 @@
 #include "digit_style.h"
 
 static const int kMaxCounters = 4;  // 內建／最多同時 4 組：2、5、10、15 分鐘
+static const size_t kMaxLabel = 12;  // 組別名稱長度上限（UTF-16 字元）
+
+// 重複名稱加上 (n)；必要時截短原名使總長不超過 kMaxLabel，且不切開代理字元對
+inline std::wstring NumberedLabel(std::wstring base, int n) {
+    const std::wstring suffix = L" (" + std::to_wstring(n) + L")";
+    size_t keep = suffix.size() < kMaxLabel ? kMaxLabel - suffix.size() : 0;
+    if (base.size() > keep) {
+        if (keep > 0 && base[keep - 1] >= 0xD800 && base[keep - 1] <= 0xDBFF) keep--;
+        base.resize(keep);
+    }
+    return base + suffix;
+}
 
 struct CounterCfg {
     std::wstring label;
