@@ -46,9 +46,12 @@ struct Config {
     }
 };
 
+// 讀取結果：Ok 已載入；Rebuild 不存在、損毀或過大（可用預設值重建）；Unreadable 暫時無法讀取（不可覆蓋）
+enum class CfgLoad { Ok, Rebuild, Unreadable };
+
 std::string ConfigToXml(const Config& cfg);                    // UTF-8
 bool XmlToConfig(const std::string& xml, Config& cfg);        // 格式損毀回傳 false（cfg 不變）
-bool LoadConfigFile(const std::wstring& path, Config& cfg);   // 檔案不存在或損毀回傳 false
+CfgLoad LoadConfigFile(const std::wstring& path, Config& cfg);  // 僅 Ok 時變更 cfg
 bool SaveConfigFile(const std::wstring& path, const Config& cfg);
 std::string XmlEscape(const std::string& s);
 std::wstring Utf8ToWide(const std::string& s);

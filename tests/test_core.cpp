@@ -45,9 +45,35 @@ int main() {
     // 檔案往返
     CHECK(SaveConfigFile(L"test_config.tmp.xml", a));
     Config e;
-    CHECK(LoadConfigFile(L"test_config.tmp.xml", e) && e.c[0].label == a.c[0].label);
+    CHECK(LoadConfigFile(L"test_config.tmp.xml", e) == CfgLoad::Ok && e.c[0].label == a.c[0].label);
+    // 無法讀取：cfg 不變
+    {   // 被其他程序獨占開啟
+        HANDLE h = CreateFileW(L"test_config.tmp.xml", GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        Config u; u.count = 2;
+        CHECK(LoadConfigFile(L"test_config.tmp.xml", u) == CfgLoad::Unreadable && u.count == 2 && u.c[0].label == L"2分鐘");
+        CloseHandle(h);
+    }
+    {   // 區段鎖定：可開啟但讀取失敗
+        HANDLE h = CreateFileW(L"test_config.tmp.xml", GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE && LockFile(h, 0, 0, MAXDWORD, 0));
+        Config u; u.count = 2;
+        CHECK(LoadConfigFile(L"test_config.tmp.xml", u) == CfgLoad::Unreadable && u.count == 2 && u.c[0].label == L"2分鐘");
+        UnlockFile(h, 0, 0, MAXDWORD, 0);
+        CloseHandle(h);
+    }
+    // 可重建：空檔、損毀、過大（1MB）、不存在；cfg 不變
+    for (const std::string& body : {std::string(), std::string("<config>"), std::string(1 << 20, ' ')}) {
+        HANDLE h = CreateFileW(L"test_config.tmp.xml", GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD wr = 0;
+        CHECK(h != INVALID_HANDLE_VALUE && WriteFile(h, body.data(), (DWORD)body.size(), &wr, nullptr) && wr == body.size());
+        CloseHandle(h);
+        Config u; u.count = 2;
+        CHECK(LoadConfigFile(L"test_config.tmp.xml", u) == CfgLoad::Rebuild && u.count == 2);
+    }
     DeleteFileW(L"test_config.tmp.xml");
-    CHECK(!LoadConfigFile(L"no_such_file.xml", e));
+    CHECK(LoadConfigFile(L"no_such_file.xml", e) == CfgLoad::Rebuild);
+    CHECK(LoadConfigFile(L"no_such_dir\\no_such_file.xml", e) == CfgLoad::Rebuild);
     // 對比度
     CHECK(WcagContrast(RGB(0, 0, 0), RGB(255, 255, 255)) > 20.9);
     CHECK(WcagContrast(RGB(255, 209, 102), RGB(15, 30, 54)) >= 4.5);  // 預設琥珀黃 / 海軍藍

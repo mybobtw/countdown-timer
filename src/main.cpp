@@ -47,6 +47,7 @@ struct App {
     HBRUSH field = nullptr;   // 輸入框與下拉清單底色
     int dpi = 96;
     bool ready = false, busy = false;
+    bool noAutoSave = false;  // 啟動時讀不到設定檔：關閉時不自動存檔，避免覆蓋
     std::wstring cfgPath;
     const wchar_t* mono = L"Consolas";
 } A;
@@ -806,6 +807,7 @@ static void OnCommand(int id, int code) {
     switch (id) {
     case ID_SAVE:
         if (SaveAll()) {  // 儲存全部組別的名稱與預設時間、顏色等設定，按鈕短暫顯示「已儲存」
+            A.noAutoSave = false;  // 使用者已主動覆蓋，恢復自動存檔
             SetWindowTextW(A.save, L"已儲存");
             SetTimer(A.hwnd, TIMER_SAVED, 1500, nullptr);
         } else MessageBoxW(A.hwnd, L"無法寫入 config.xml，請確認資料夾可寫入。", L"儲存失敗", MB_OK | MB_ICONERROR);
@@ -872,8 +874,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         MakeFont(); DoLayout();
         return 0;
     }
-    case WM_CLOSE: SaveAll(); DestroyWindow(h); return 0;
-    case WM_ENDSESSION: if (w) SaveAll(); return 0;
+    case WM_CLOSE: if (!A.noAutoSave) SaveAll(); DestroyWindow(h); return 0;
+    case WM_ENDSESSION: if (w && !A.noAutoSave) SaveAll(); return 0;
     case WM_DESTROY: KillTimer(h, TIMER_ID); PostQuitMessage(0); return 0;
     }
     if (g_wmShowMe && msg == g_wmShowMe) { ShowMain(); return 0; }  // 第二個執行個體要求顯示本視窗
@@ -902,9 +904,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     std::wstring dir = exe;
     dir.erase(dir.find_last_of(L'\\') + 1);
     A.cfgPath = dir + L"config.xml";
-    if (!LoadConfigFile(A.cfgPath, A.cfg)) {  // 不存在或損毀：回退預設值並重建
-        A.cfg = Config();
+    const CfgLoad load = LoadConfigFile(A.cfgPath, A.cfg);  // 非 Ok 時 cfg 維持預設值
+    if (load == CfgLoad::Rebuild) {  // 不存在或損毀：以預設值重建
         SaveConfigFile(A.cfgPath, A.cfg);
+    } else if (load == CfgLoad::Unreadable) {  // 暫時無法讀取：保留原檔
+        A.noAutoSave = true;
+        MessageBoxW(nullptr,
+            L"無法讀取 config.xml，本次使用預設值。\n\n"
+            L"關閉程式時不會自動儲存；按「儲存」則會覆蓋原設定檔。",
+            L"設定檔無法讀取", MB_OK | MB_ICONWARNING);
     }
 
     WNDCLASSW wc = {};

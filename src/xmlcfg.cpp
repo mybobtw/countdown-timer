@@ -266,19 +266,24 @@ bool XmlToConfig(const std::string& xmlIn, Config& out) {
     return true;
 }
 
-bool LoadConfigFile(const std::wstring& path, Config& cfg) {
+CfgLoad LoadConfigFile(const std::wstring& path, Config& cfg) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return false;
+    if (f == INVALID_HANDLE_VALUE) {
+        const DWORD err = GetLastError();
+        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND ? CfgLoad::Rebuild : CfgLoad::Unreadable;
+    }
     LARGE_INTEGER sz;
     std::string buf;
-    bool ok = GetFileSizeEx(f, &sz) && sz.QuadPart < (1 << 20);
-    if (ok) {
+    bool ok = GetFileSizeEx(f, &sz) != 0;
+    const bool tooBig = ok && sz.QuadPart >= (1 << 20);
+    if (ok && !tooBig) {
         buf.resize((size_t)sz.QuadPart);
         DWORD rd = 0;
         ok = (buf.empty() || ReadFile(f, &buf[0], (DWORD)buf.size(), &rd, nullptr)) && rd == buf.size();
     }
     CloseHandle(f);
-    return ok && XmlToConfig(buf, cfg);
+    if (!ok) return CfgLoad::Unreadable;
+    return !tooBig && XmlToConfig(buf, cfg) ? CfgLoad::Ok : CfgLoad::Rebuild;
 }
 
 bool SaveConfigFile(const std::wstring& path, const Config& cfg) {
