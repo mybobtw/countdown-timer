@@ -37,8 +37,8 @@ build.bat test     :: 編譯並執行單元測試與繪製測試（全過 exit c
 - [驗證下載的 timer.exe（SHA-256）](docs/verify.md)
 - [數位簽章](docs/signing.md)
 
-## 最新版本 20261223_081059
-[下載](https://github.com/mybobtw/countdown-timer/releases/tag/v20261223_081059)
+## 最新版本 20261223_101314
+[下載](https://github.com/mybobtw/countdown-timer/releases/tag/v20261223_101314)
 
 ### 檔案資訊
 | 項目 | 內容 |
@@ -46,12 +46,16 @@ build.bat test     :: 編譯並執行單元測試與繪製測試（全過 exit c
 | 檔名 | `timer.exe` |
 | 大小 | 511,304 bytes |
 | 平台 | Windows x64 |
-| 產品名稱／描述 | `Countdown Timer` |
-| 檔案版本／產品版本 | `20261223_081059` |
+| 檔案描述 | `倒數計時器` |
+| 產品名稱 | `timer` |
+| 檔案版本 | `2026.1223.1013.14` |
+| 產品版本 | `20261223_101314` |
+| 著作權 | `© 嘸用   https://github.com/mybobtw` |
+| 語言 | 繁體中文（台灣） |
 
 ### SHA-256
 ```
-622012a11212059adb44a6a12d53e0f9f2d75d69940f18e3f740324008bc3bea
+5c5855b3a1660689e13a207ef1ea4ca1f3b960a4029589461ae1a28e2663797e
 ```
 驗證方式見 [docs/verify.md](docs/verify.md)。
 
